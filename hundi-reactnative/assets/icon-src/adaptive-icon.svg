@@ -1,0 +1,20 @@
+<!-- assets/icon-src/adaptive-icon.svg — source for the Android adaptive-icon
+     foreground (adaptive-icon.png). Logo on TRANSPARENT bg, sized small enough
+     to sit inside the adaptive safe zone (center ~60%); the dark backgroundColor
+     is filled by app.json. Render: rsvg-convert -w 1024 -h 1024. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="spent" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EF4444"/><stop offset="1" stop-color="#F87171"/>
+    </linearGradient>
+    <linearGradient id="invested" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#8B8FFF"/>
+    </linearGradient>
+    <linearGradient id="saved" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F59E0B"/><stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+  </defs>
+  <rect x="340" y="362" width="143" height="300" rx="71.5" fill="url(#spent)"/>
+  <rect x="512" y="362" width="86"  height="300" rx="43"   fill="url(#invested)"/>
+  <rect x="627" y="362" width="57"  height="300" rx="28.5" fill="url(#saved)"/>
+</svg>

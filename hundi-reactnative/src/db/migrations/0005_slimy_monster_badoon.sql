@@ -1,0 +1,1 @@
+ALTER TABLE `bucket_entries` ADD `note` text;

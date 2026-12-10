@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" role="img" aria-label="Hundi logo">
+  <defs>
+    <linearGradient id="redGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EF4444"/>
+      <stop offset="1" stop-color="#F87171"/>
+    </linearGradient>
+    <linearGradient id="indigoGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#8B8FFF"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F59E0B"/>
+      <stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+  </defs>
+  <!-- Three capsules, same height, widths in 10:6:4 ratio -->
+  <rect x="18"  y="27" width="60" height="126" rx="30" fill="url(#redGrad)"/>
+  <rect x="90"  y="27" width="36" height="126" rx="18" fill="url(#indigoGrad)"/>
+  <rect x="138" y="27" width="24" height="126" rx="12" fill="url(#amberGrad)"/>
+</svg>

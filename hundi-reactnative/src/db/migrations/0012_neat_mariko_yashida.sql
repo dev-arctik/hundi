@@ -1,0 +1,1 @@
+ALTER TABLE `bucket_entries` ADD `occurrence_date` text;

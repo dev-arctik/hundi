@@ -1,0 +1,21 @@
+<!-- assets/icon-src/favicon.svg — source for the web favicon (favicon.png).
+     Hundi 3-bar mark on the dark #1E2028 surface, scaled up vs the app icon so
+     it stays legible at 16–32px browser-tab sizes. Rounded corners soften the
+     square on light tab backgrounds. Render: rsvg-convert -w 256 -h 256. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="spent" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EF4444"/><stop offset="1" stop-color="#F87171"/>
+    </linearGradient>
+    <linearGradient id="invested" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6366F1"/><stop offset="1" stop-color="#8B8FFF"/>
+    </linearGradient>
+    <linearGradient id="saved" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F59E0B"/><stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="#1E2028"/>
+  <rect x="51"  y="53" width="64" height="150" rx="32" fill="url(#spent)"/>
+  <rect x="128" y="53" width="38" height="150" rx="19" fill="url(#invested)"/>
+  <rect x="179" y="53" width="26" height="150" rx="13" fill="url(#saved)"/>
+</svg>

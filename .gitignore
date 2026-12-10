@@ -1,0 +1,114 @@
+# ============================================================
+# Hundi — .gitignore
+# ============================================================
+# Covers: macOS + editor cruft, transient tooling artifacts,
+# secrets, and Flutter build/generated files for when
+# `flutter create` scaffolds the app under this repo.
+# ============================================================
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editors / IDEs
+.vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
+*.swp
+*.swo
+
+# Local tooling artifacts (browser automation, temp logs)
+.playwright-mcp/
+*.log
+
+# ============================================================
+# Secrets — NEVER commit these
+# (global CLAUDE.md security rules: .env files contain API keys,
+#  DB credentials, JWT secrets. Only .env.example is safe.)
+# ============================================================
+.env
+.env.local
+.env.*.local
+.env.production
+*.keystore
+*.jks
+key.properties
+google-services.json
+GoogleService-Info.plist
+
+# ============================================================
+# Flutter — populated when `flutter create` runs
+# ============================================================
+
+# Build outputs
+/build/
+/android/build/
+/ios/build/
+/macos/build/
+/linux/build/
+/windows/build/
+
+# Flutter tool caches
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+
+# Generated files (Drift .g.dart, json_serializable, freezed)
+# Note: many teams DO commit these so CI/CD doesn't need to re-run
+# build_runner. Leave commented by default — uncomment to exclude:
+# *.g.dart
+# *.freezed.dart
+
+# Coverage
+coverage/
+lcov.info
+
+# ============================================================
+# Android-specific
+# ============================================================
+/android/.gradle/
+/android/captures/
+/android/local.properties
+/android/.project
+/android/.classpath
+/android/.settings/
+/android/.cxx/
+/android/app/release/
+/android/app/debug/
+/android/app/profile/
+
+# ============================================================
+# iOS-specific (for future iOS support via same Flutter codebase)
+# ============================================================
+/ios/.generated/
+/ios/Pods/
+/ios/.symlinks/
+/ios/Flutter/App.framework
+/ios/Flutter/Flutter.framework
+/ios/Flutter/Flutter.podspec
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/flutter_assets/
+/ios/Flutter/flutter_export_environment.sh
+/ios/ServiceDefinitions.json
+/ios/Runner/GeneratedPluginRegistrant.*
+/ios/Runner.xcworkspace/contents.xcworkspacedata
+
+# ============================================================
+# Misc
+# ============================================================
+Thumbs.db
+*.bak
+.history/
+
+# playwright screenshot
+playwright-screenshots
+
+# debug/device screenshots — throwaway capture artifacts, not source
+# (bare pattern matches at any depth: /screenshots and /frontend/screenshots)
+screenshots/

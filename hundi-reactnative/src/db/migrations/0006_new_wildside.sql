@@ -1,0 +1,1 @@
+ALTER TABLE `app_settings` ADD `currency_symbol` text DEFAULT '₹' NOT NULL;

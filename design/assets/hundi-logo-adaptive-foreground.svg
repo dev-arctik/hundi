@@ -1,0 +1,27 @@
+<!-- design/assets/hundi-logo-adaptive-foreground.svg -->
+<!-- Android adaptive-icon FOREGROUND layer: the three-pill mark on a -->
+<!-- transparent canvas, scaled to 60% so it stays inside the adaptive -->
+<!-- safe zone (inner ~66%) after the OS mask/animation crop. Pairs with a -->
+<!-- solid #1E2028 background layer. Source for flutter_launcher_icons. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" role="img" aria-label="Hundi logo">
+  <defs>
+    <linearGradient id="redGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EF4444"/>
+      <stop offset="1" stop-color="#F87171"/>
+    </linearGradient>
+    <linearGradient id="indigoGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#8B8FFF"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F59E0B"/>
+      <stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+  </defs>
+  <!-- Logo scaled to 60% about the centre (90,90) to clear the safe zone. -->
+  <g transform="translate(90 90) scale(0.60) translate(-90 -90)">
+    <rect x="18"  y="27" width="60" height="126" rx="30" fill="url(#redGrad)"/>
+    <rect x="90"  y="27" width="36" height="126" rx="18" fill="url(#indigoGrad)"/>
+    <rect x="138" y="27" width="24" height="126" rx="12" fill="url(#amberGrad)"/>
+  </g>
+</svg>

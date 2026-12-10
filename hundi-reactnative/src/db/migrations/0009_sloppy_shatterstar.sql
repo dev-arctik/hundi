@@ -1,0 +1,2 @@
+ALTER TABLE `app_settings` ADD `notify_expense_reminders` integer DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE `app_settings` ADD `notify_investment_reminders` integer DEFAULT true NOT NULL;
