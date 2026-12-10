@@ -1,16 +1,11 @@
 // src/app/settings/about.tsx
-// Settings — About. Mirrors design/hundi_design.pen frame u34Ib2. Static brand /
-// legal / support screen: a hero (Logo + wordmark + tagline + version from
-// expo-constants), a "Free, forever" success banner, a LEGAL group (Privacy
-// Policy, Terms of Use → external links), a SUPPORT group (Rate Hundi → Play
-// Store, Share with a friend → native share sheet), the Hundi origin note, and a
-// "Made with care in India" footer. No form, no DB writes — pure presentation +
-// outbound links.
+// Settings — About. Mirrors design/hundi_design.pen frame u34Ib2.
+// Static brand / legal / support screen: a hero (Logo + wordmark + tagline + version from updates/appVersion), a "Free, forever" success banner, a LEGAL group (Privacy Policy, Terms of Use → external links), a SUPPORT group (Rate Hundi → Play Store, Share with a friend → native share sheet), the Hundi origin note, and a "Made with care in India" footer.
+// No form, no DB writes — pure presentation + outbound links.
 
 import { Linking, ScrollView, Share, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import Constants from 'expo-constants';
 
 import { AppBar } from '@/components/AppBar';
 import { Banner } from '@/components/Banner';
@@ -18,6 +13,7 @@ import { ListItem } from '@/components/ListItem';
 import { Logo } from '@/components/Logo';
 import { SettingsGroup } from '@/components/SettingsGroup';
 import { spacing, typography, useTheme } from '@/theme';
+import { APP_VERSION_LABEL } from '@/updates/appVersion';
 
 // Outbound destinations. Placeholders until the real URLs exist — opening a
 // missing page is harmless (the browser shows a 404), and the Play Store id
@@ -29,9 +25,6 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.hundi.
 export default function About() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-
-  // Version from app.json via expo-constants (single source — no hardcoded copy).
-  const version = Constants.expoConfig?.version ?? '1.0.0';
 
   const openUrl = (url: string) => {
     Linking.openURL(url).catch(() => {
@@ -62,7 +55,7 @@ export default function About() {
           <Logo size="lg" />
           <Text style={[typography.h2, { color: theme.textPrimary }]}>Hundi</Text>
           <Text style={[typography.caption, { color: theme.textSecondary }]}>Personal Finance Manager</Text>
-          <Text style={[typography.micro, { color: theme.textSecondary }]}>Version {version}</Text>
+          <Text style={[typography.micro, { color: theme.textSecondary }]}>Version {APP_VERSION_LABEL}</Text>
         </View>
 
         {/* free-forever success banner. */}

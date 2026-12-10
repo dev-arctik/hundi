@@ -191,6 +191,22 @@ export function setNotificationPromptAsked(): void {
     .run();
 }
 
+// Stamps when the automatic update check last ran, so app start asks GitHub at most once per 24 h.
+export function setUpdateLastCheckedAt(iso: string): void {
+  db.update(appSettings)
+    .set({ updateLastCheckedAt: iso, updatedAt: new Date().toISOString() })
+    .where(eq(appSettings.id, 1))
+    .run();
+}
+
+// Hides the Home update banner for this release version only; a newer release shows it again.
+export function setUpdateDismissedVersion(version: string): void {
+  db.update(appSettings)
+    .set({ updateDismissedVersion: version, updatedAt: new Date().toISOString() })
+    .where(eq(appSettings.id, 1))
+    .run();
+}
+
 // ── Income auto-split (atomic 2–4 entries) ───────────────────────────────────
 
 export type AddAutoSplitArgs = {

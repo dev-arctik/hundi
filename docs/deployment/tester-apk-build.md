@@ -1,150 +1,218 @@
-# Deployment: Tester APK Build
+# Deployment: Release APK Build (GitHub Releases)
 
-**Last Updated:** 2026-07-05
+**Last Updated:** 2026-12-10
 **Status:** Active
 **Type:** Infrastructure Setup
-**Environment(s):** Development (tester sideload only — not Play Store)
+**Environment(s):** Public sideload via GitHub Releases on `dev-arctik/hundi` (not Play Store)
 
 ---
 
 ## Overview
 
-This is the runbook for building a release APK of Hundi and handing it to a tester for sideload install. Hundi has **no EAS project** (`hundi-reactnative/eas.json` does not exist) — `android/` is a **local prebuild** (output of `npx expo prebuild`, **gitignored** via `hundi-reactnative/.gitignore:43` `/android`), so the canonical path is a local Gradle build, not `eas build`. Because `android/` is not tracked, anything hand-edited inside it (e.g. `build.gradle` versions) is reset if the prebuild is ever regenerated — which is why `app.json` carries the authoritative version fields (see Version Bump).
+This is the runbook for building a signed release APK of Hundi and publishing it as a GitHub Release on [dev-arctik/hundi](https://github.com/dev-arctik/hundi). Hundi has **no EAS project** (`hundi-reactnative/eas.json` does not exist). `android/` is a **local prebuild** (output of `npx expo prebuild`, **gitignored** via `/android` in `hundi-reactnative/.gitignore`), so the canonical path is a local Gradle build, not `eas build`.
 
-Use this doc every time you need to cut a new tester build. It is NOT a Play Store publishing guide — see `## Play Store TODO` below for the hard blocker that must be resolved before any store release.
+Because `android/` is not tracked, anything hand-edited inside it is reset whenever the prebuild is regenerated. That is why every durable native setting lives in tracked files:
+
+| Concern | Tracked source of truth |
+|---------|-------------------------|
+| Version (`versionName` / `versionCode`) | `hundi-reactnative/app.json` |
+| Release signing config | `hundi-reactnative/plugins/withReleaseSigning.js` (Expo config plugin, registered in `app.json` `plugins`) |
+| Keystore + passwords | Outside the repo: `~/.android-keys/` and `~/.gradle/gradle.properties` |
+
+The app itself depends on this release format: on start (at most once per 24 h) and from **Settings → Check for updates**, it reads `https://api.github.com/repos/dev-arctik/hundi/releases/latest`, parses the tag as `vX.Y.Z`, and offers the first `.apk` asset for download (`hundi-reactnative/src/updates/releaseCheck.ts`). See [Publish on GitHub](#publish-on-github).
+
+> **WARNING: Back up the keystore and its password. Losing either means no more updates can be installed over existing installs.** Android only accepts an update signed with the same key as the installed app. Without the key, every user would have to uninstall (wiping their local data) to move to a new build. Keep at least one offline copy of `hundi-release.keystore` and its password in a password manager, separate from this Mac.
 
 ## Prerequisites
 
-- [ ] Node `v25.5.0`+ and the project's dependencies installed (`hundi-reactnative/package.json`)
-- [ ] JDK 17 (verified locally: `openjdk version "17.0.18"`) — required by the Android Gradle Plugin toolchain
-- [ ] Android SDK installed with the platform/build-tools versions referenced by `hundi-reactnative/android/build.gradle` (`compileSdkVersion`, `buildToolsVersion`, `minSdkVersion`, `targetSdkVersion` — all pulled from `rootProject.ext`, set by the Expo/RN Gradle plugin)
-- [ ] Gradle Wrapper — no local Gradle install needed, `./gradlew` downloads Gradle `9.3.1` per `hundi-reactnative/android/gradle/wrapper/gradle-wrapper.properties:4` (`distributionUrl=...gradle-9.3.1-bin.zip`)
-- [ ] `hundi-reactnative/android/app/debug.keystore` present locally (NOT committed — `android/` is gitignored). It's the standard RN/Expo template debug keystore that `expo prebuild` writes, so a regenerated prebuild normally reproduces the same signature — but treat it as unverified until proven
-- [ ] **Same machine every time** — safest rule: build on the machine (and `android/` folder) that produced the tester's current install. If the signature ever mismatches, see `## Troubleshooting`
+- [ ] Node `v25.5.0`+ and the project's dependencies installed (`npm ci` in `hundi-reactnative/` if `node_modules` is empty)
+- [ ] JDK 17 (`openjdk version "17.0.x"`), required by the Android Gradle Plugin toolchain
+- [ ] Android SDK at `ANDROID_HOME` (on this Mac: `/opt/homebrew/share/android-commandlinetools`) with the build-tools the prebuild references; `apksigner` lives in `$ANDROID_HOME/build-tools/<version>/`
+- [ ] The Gradle Wrapper, so no local Gradle install is needed (`./gradlew` downloads the version pinned in `android/gradle/wrapper/gradle-wrapper.properties`)
+- [ ] The release keystore and the four Gradle properties (see [Signing](#signing))
 
-## Version Bump (do this FIRST, before every build)
+## Signing
 
-Two files must be bumped **together** and kept in sync:
+Release builds are signed with Hundi's own **upload keystore**. They are never signed with the debug key.
 
-| File | Field | Notes |
-|------|-------|-------|
-| `hundi-reactnative/app.json` | `expo.version` (human string) | **Source of truth** (tracked in git) |
-| `hundi-reactnative/app.json` | `expo.android.versionCode` (integer, always +1) | **Source of truth** (tracked in git) — survives a prebuild regen |
-| `hundi-reactnative/android/app/build.gradle` | `versionCode` / `versionName` (~lines 95-96) | What Gradle actually reads — **untracked** (gitignored). Keep in sync with `app.json` by hand, or regenerate via `npx expo prebuild -p android` |
+| Item | Value |
+|------|-------|
+| Keystore file | `~/.android-keys/hundi-release.keystore` (mode `600`, outside the repo) |
+| Keystore type | PKCS12 |
+| Key alias | `hundi` |
+| Certificate subject | `CN=Devansh Raj, O=Hundi, C=IN` |
 
-> `package.json`'s own `"version"` field (`hundi-reactnative/package.json:4`, currently `"1.0.0"`) is **not** part of Android's version identity and is not read by the Gradle build — don't bother syncing it as part of this procedure.
+The keystore path and passwords are read from **four Gradle properties** in `~/.gradle/gradle.properties` (mode `600`). That file is in your home folder, never in the repo:
 
-**Current state (as of this build):**
-- `versionCode 2` / `versionName "1.0.1"` in `build.gradle:95-96` (local, untracked)
-- `"version": "1.0.1"` + `"android": { "versionCode": 2 }` in `app.json` (tracked)
-- Previous tester build was `2026-07-03`; this bump (`1(1.0.0) → 2(1.0.1)`) is for the `2026-07-05` build.
+```properties
+HUNDI_UPLOAD_STORE_FILE=/Users/<you>/.android-keys/hundi-release.keystore
+HUNDI_UPLOAD_STORE_PASSWORD=<keystore password>
+HUNDI_UPLOAD_KEY_ALIAS=hundi
+HUNDI_UPLOAD_KEY_PASSWORD=<key password>
+```
 
-`versionCode` **must strictly increase** every build — Android will refuse to install an APK with a `versionCode` lower than or equal to what's already on the tester's device (this is what makes "install over the old APK" work at all).
+A leading `~` in `HUNDI_UPLOAD_STORE_FILE` is expanded to your home folder. Command-line `-P` flags override the file (e.g. `./gradlew assembleRelease -PHUNDI_UPLOAD_STORE_FILE=...`).
+
+### How the config reaches Gradle
+
+`plugins/withReleaseSigning.js` uses `withAppBuildGradle` to append a fenced block (`// @generated begin hundi-release-signing` … `// @generated end hundi-release-signing`) to `android/app/build.gradle` on every prebuild. The block:
+
+1. Declares `signingConfigs.release` from the four properties.
+2. Points `buildTypes.release.signingConfig` at it. Gradle evaluates top to bottom, so this overrides the template's `signingConfigs.debug` line. The template's "Caution!" comment above that line is stale but harmless.
+3. Registers a `gradle.taskGraph.whenReady` check. If a release task (`assembleRelease`, `bundleRelease`, `packageRelease`, `installRelease`, `validateSigningRelease`, `signReleaseBundle`) is about to run and a property is missing or the store file doesn't exist, the build **fails** with a message naming the missing properties.
+
+Debug builds never trigger the check and keep signing with `android/app/debug.keystore`. Re-running prebuild replaces the fenced block instead of duplicating it.
+
+Expected failure when the properties are absent:
+
+```
+* What went wrong:
+Hundi release signing is not configured. Missing Gradle properties: HUNDI_UPLOAD_STORE_FILE, HUNDI_UPLOAD_STORE_PASSWORD, HUNDI_UPLOAD_KEY_ALIAS, HUNDI_UPLOAD_KEY_PASSWORD.
+Add all four to ~/.gradle/gradle.properties (never to the repo):
+  ...
+Release builds never fall back to the debug key. See docs/deployment/tester-apk-build.md.
+```
+
+And when the path is wrong:
+
+```
+Hundi release signing: HUNDI_UPLOAD_STORE_FILE points to <path>, which does not exist.
+Fix the path in ~/.gradle/gradle.properties or restore the keystore from your backup. See docs/deployment/tester-apk-build.md.
+```
+
+## Version Bump (do this FIRST, before every release)
+
+Both fields live in `hundi-reactnative/app.json` and are bumped **together**:
+
+| Field | Rule |
+|-------|------|
+| `expo.version` | Human version `X.Y.Z`. It must match the GitHub tag `vX.Y.Z`, and it is what the in-app update check compares against. |
+| `expo.android.versionCode` | Integer, **always +1**. Android refuses to install an APK whose `versionCode` is lower than or equal to the installed one. |
+
+`android/app/build.gradle`'s `versionCode` / `versionName` are generated from these on prebuild. Don't edit them by hand.
+
+> `package.json`'s `"version"` is not read by the Android build or the app. Leave it.
+
+**Bump checklist:**
+
+- [ ] `expo.version` → the new `X.Y.Z`
+- [ ] `expo.android.versionCode` → previous + 1
+- [ ] Prebuild (below), then check `grep -n "versionCode\|versionName" android/app/build.gradle` shows the new values
+- [ ] Commit the bump
+
+**Current state:** `1.0.3` / `versionCode 4` (the first build signed with the upload keystore).
 
 ## Pre-Build Checklist
-
-Run these before invoking Gradle:
 
 ```bash
 cd hundi-reactnative
 
-# 1. Typecheck must be clean
+# 1. Typecheck and lint must be clean
 npx tsc --noEmit
+npm run lint
 
-# 2. Commit the version bump + any other pending work.
-#    (Drizzle migrations are additive-only — see docs/tech-overview.md — so a
-#    tester update never destroys existing local data as long as you don't
-#    hand-edit or drop an existing migration file.)
-git add -A
-git commit -m "chore: bump version to 1.0.1 (versionCode 2) for tester build"
+# 2. Commit the version bump and any other pending work.
+#    Drizzle migrations are additive-only (see docs/tech-overview.md), so an update never destroys local data as long as no existing migration is edited or dropped.
 ```
 
-## Build Command
+## Build
 
 ```bash
-cd hundi-reactnative/android
+cd hundi-reactnative
+
+# Regenerate android/ from app.json + config plugins (applies the version and the signing block).
+npx expo prebuild --platform android --no-install
+
+cd android
 ./gradlew assembleRelease
 ```
-
-This invokes the `release` build type defined in `hundi-reactnative/android/app/build.gradle:112-122`. No `eas build`, no cloud step — everything runs on this machine.
 
 **Output APK:**
 ```
 hundi-reactnative/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-## Signing
+Build without `-PreactNativeArchitectures=...` for a published APK. The default includes every ABI, so the APK installs on any phone. The arm64-only flag is only for quick local device builds.
 
-The `release` build type is **currently signed with the debug keystore**, not a real release keystore:
+## Verify the Signature
 
-```gradle
-// hundi-reactnative/android/app/build.gradle:100-107
-signingConfigs {
-    debug {
-        storeFile file('debug.keystore')
-        storePassword 'android'
-        keyAlias 'androiddebugkey'
-        keyPassword 'android'
-    }
-}
-// hundi-reactnative/android/app/build.gradle:112-115
-release {
-    // Caution! In production, you need to generate your own keystore file.
-    // see https://reactnative.dev/docs/signed-apk-android.
-    signingConfig signingConfigs.debug
-    ...
-}
-```
-
-This is **fine for tester sideloads** — it's a private handoff, not a store submission. It is a **HARD BLOCKER for Play Store**: Google Play requires (and the codebase's own comment at `build.gradle:113-114` flags) a dedicated, non-debug upload keystore before any store release. See `## Play Store TODO`.
-
-## Verify (optional — local device check)
-
-If you have a device/emulator connected before handing off the APK:
+Confirm the APK is signed with the upload key and **not** the debug key before publishing:
 
 ```bash
-adb install -r hundi-reactnative/android/app/build/outputs/apk/release/app-release.apk
+BT=$ANDROID_HOME/build-tools/36.1.0   # any installed build-tools version
+$BT/apksigner verify --print-certs hundi-reactnative/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-`-r` reinstalls over any existing install (same behavior the tester needs — see below). If this succeeds locally, the signature is consistent with whatever was last installed on that device.
+Expected: `Signer #1 certificate DN: CN=Devansh Raj, O=Hundi, C=IN`, and a SHA-256 digest that is **different** from the debug cert's.
 
-## Tester Install Instructions
+Get the debug cert's SHA-256 to compare. The debug keystore's password is the public Android default `android`:
 
-Send the tester `app-release.apk` (app id `com.hundi.app`) directly (sideload — no store, no EAS build link).
+```bash
+keytool -list -v -keystore hundi-reactnative/android/app/debug.keystore \
+  -storepass android -alias androiddebugkey | grep SHA256
+```
 
-**Give the tester these exact rules, every time:**
+| Cert | SHA-256 |
+|------|---------|
+| Debug (`CN=Android Debug`) | `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C` |
+| Upload key (`CN=Devansh Raj, O=Hundi, C=IN`) | `72:E0:81:78:EB:F3:FD:A3:E4:31:CC:C3:D3:64:88:21:E2:78:D5:00:1E:30:3E:D1:EF:1B:82:79:81:E5:18:46` |
 
-1. **Install the new APK directly over the old one.** Do NOT uninstall the previous version first.
-2. **Never uninstall Hundi to "fix" an install problem.** Uninstalling wipes the on-device SQLite database — all their entries, buckets, and history are gone permanently. There is no backup/restore yet.
-3. If Android shows **"App not installed"**, this means a **signature mismatch** — the APK was signed with a different keystore than the one currently on their device. This is NOT solved by uninstalling. See `## Troubleshooting`.
+If the digest matches the debug cert, **do not publish**. The signing block didn't apply; re-run prebuild and check `android/app/build.gradle` for the `hundi-release-signing` block.
+
+## Publish on GitHub
+
+The in-app update check depends on this exact shape:
+
+| Field | Value | Why |
+|-------|-------|-----|
+| Tag | `vX.Y.Z` (e.g. `v1.0.3`), equal to `expo.version` | Parsed as numeric semver; a missing `v` is tolerated, but use it |
+| Release type | Published, **not** draft and **not** pre-release | `/releases/latest` ignores drafts and pre-releases |
+| Asset | The APK, renamed `hundi-vX.Y.Z.apk` | The app links the first asset ending in `.apk`; without one it falls back to the release page |
+
+```bash
+cp hundi-reactnative/android/app/build/outputs/apk/release/app-release.apk /tmp/hundi-v1.0.3.apk
+gh release create v1.0.3 /tmp/hundi-v1.0.3.apk \
+  --repo dev-arctik/hundi --title "Hundi 1.0.3" --notes "<what changed>"
+```
+
+Within 24 h of their last check, installed apps show a Home banner "Hundi X.Y.Z is available" with **Download**. Settings → **Check for updates** finds it immediately.
+
+## Install Instructions (for users)
+
+1. **Install the new APK directly over the old one.** Do NOT uninstall first.
+2. **Never uninstall Hundi to "fix" an install problem.** Uninstalling wipes the on-device SQLite database. Export a backup first (Settings → Import & Export) if in doubt.
+3. **"App not installed"** means a **signature mismatch** (see below).
+
+### One-time switch from debug-signed builds
+
+Builds up to and including `1.0.2` were signed with the **debug key**. `1.0.3` onwards use the upload key, so **Android will refuse to install 1.0.3 over a debug-signed 1.0.2**. Existing testers need this one-time move:
+
+1. In the old app: Settings → Import & Export → **Export as JSON**.
+2. Uninstall the old app.
+3. Install the new APK.
+4. Settings → Import & Export → **Import from file**.
+
+Every later update installs over the top normally.
 
 ## Troubleshooting
 
 | Problem | Likely Cause | Solution |
 |---------|-------------|----------|
-| `adb install` / device install fails with **"App not installed"** or **"INSTALL_FAILED_UPDATE_INCOMPATIBLE"** | Signature mismatch — this APK was built with a different `debug.keystore` than the one currently installed on the device (e.g. built on a different machine, or `android/app/debug.keystore` was regenerated/replaced) | Rebuild on the **same machine** using the **same** `hundi-reactnative/android/app/debug.keystore` that produced the tester's currently-installed build. Do NOT tell the tester to uninstall — that path destroys their local data. If the keystore is genuinely lost, the tester's only recovery is uninstall + fresh install (data loss), so treat "keystore lost" as a serious incident, not routine. |
-| Tester reports the app looks like it "reset" after an update | The tester uninstalled before reinstalling (violates the golden rule above), or a Drizzle migration was non-additive (dropped/altered a column instead of adding) | Confirm with the tester what they did. Audit the newest migration file for destructive changes — migrations must be additive-only per project convention. |
-| Local build succeeds but produces a build tagged with the **previous** version | `versionCode`/`versionName` bump was skipped, or Gradle used a stale/cached build | Re-check `build.gradle:95-96` and `app.json:5` were actually bumped and saved before running `./gradlew assembleRelease`; run `./gradlew clean assembleRelease` if in doubt. |
-| `./gradlew assembleRelease` fails to download Gradle | No network access, or Gradle Wrapper distribution URL unreachable | Check `hundi-reactnative/android/gradle/wrapper/gradle-wrapper.properties:4` still points to a live `gradle-9.3.1-bin.zip` URL; retry with network access. |
+| `./gradlew assembleRelease` fails: "Hundi release signing is not configured" | One or more `HUNDI_UPLOAD_*` properties missing from `~/.gradle/gradle.properties` | Add all four (see [Signing](#signing)). There is no debug-key fallback by design. |
+| Fails: "HUNDI_UPLOAD_STORE_FILE points to …, which does not exist" | Wrong path, or the keystore was moved or lost | Fix the path, or restore the keystore from your backup |
+| Gradle: "keystore password was incorrect" / "Cannot recover key" | Wrong `HUNDI_UPLOAD_STORE_PASSWORD` or `HUNDI_UPLOAD_KEY_PASSWORD` | Correct the value in `~/.gradle/gradle.properties` |
+| Install fails with **"App not installed"** / `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Installed app signed with a different key (e.g. a debug-signed ≤1.0.2, or a dev build) | See [One-time switch](#one-time-switch-from-debug-signed-builds). Never tell users to uninstall without exporting first. |
+| App doesn't offer an update | Tag isn't `vX.Y.Z`, the release is a draft or pre-release, its version isn't higher than the installed one, or the check ran in the last 24 h | Fix the release; use Settings → Check for updates to bypass the 24 h gate |
+| Build is tagged with the **previous** version | Bump skipped, or prebuild not re-run after the bump | Bump `app.json`, re-run prebuild, check `build.gradle` |
+| Gradle can't download | No network | Retry with network access |
 
-## Play Store TODO (do not skip before any store submission)
+## Play Store TODO
 
-The release build type signs with the **debug keystore** (`android/app/debug.keystore`, `storePassword`/`keyPassword` both literally `'android'`, alias `'androiddebugkey'` — see `build.gradle:100-115`). This is:
-
-- Acceptable for tester sideloads (current use case, this doc)
-- **Not acceptable for Google Play** — Play requires app signing with a dedicated upload key, and shipping the well-known Android debug keystore credentials would also be a security embarrassment (they're the same default credentials on every Android dev machine)
-
-**Before the first Play Store submission:**
-1. Generate a real upload keystore (`keytool -genkeypair -v -keystore <upload-name>.keystore -alias <alias> -keyalg RSA -keysize 2048 -validity 10000`)
-2. Store its passwords in `gradle.properties`/environment variables — never hardcoded in `build.gradle` (never commit the keystore file or its passwords to the repo)
-3. Add a `release` `signingConfig` in `hundi-reactnative/android/app/build.gradle` that reads from those properties instead of `signingConfigs.debug`
-4. Re-point `buildTypes.release.signingConfig` at the new config
-
-This is tracked as an open item — no ticket exists yet in `docs/issues/` or `docs/planning/`; create one when store submission work actually starts.
+Release signing with a dedicated upload key is now in place, which was the main blocker. Before a Play Store submission: build an AAB with `./gradlew bundleRelease` (same signing), enrol in Play App Signing with this upload key, and replace the placeholder URLs in `src/app/settings/about.tsx`.
 
 ## Related
 
-- Build config: `hundi-reactnative/android/app/build.gradle`
-- App manifest: `hundi-reactnative/app.json`
-- Gradle wrapper: `hundi-reactnative/android/gradle/wrapper/gradle-wrapper.properties`
+- Signing plugin: `hundi-reactnative/plugins/withReleaseSigning.js`
+- App manifest / version: `hundi-reactnative/app.json`
+- Update check: `hundi-reactnative/src/updates/` (`releaseCheck.ts`, `useUpdateCheck.ts`, `appVersion.ts`)
 - Data model / migration conventions: `docs/tech-overview.md`

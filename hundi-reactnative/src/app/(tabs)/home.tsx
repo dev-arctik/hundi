@@ -22,6 +22,7 @@
 //     actionNeeded takes priority over overBudget for the banner + context line.
 //     The same block also carries the cycle-end Redistribute leftover tile while useExpenseData().redistributeDue holds (the Expense tab shows it too), even with no pending rows.
 //   The hero figure and Daily Budget tile follow the balance SIGN in every state: a negative balance reads red, and the tile shows "₹0 / over by ₹X".
+// The filled layout ends its top blocks with the update notice (UpdateBanner) when a newer GitHub release exists, below anything that needs action.
 // The quick-add FAB speed-dial (frame W20nqV) is a local-UI overlay on top of the
 // filled layout — open state held in `fabOpen`, scrim closes it.
 
@@ -39,6 +40,7 @@ import { FabMenu } from '@/components/FabMenu';
 import { HomeStatTile } from '@/components/HomeStatTile';
 import { Icon } from '@/components/Icon';
 import { ListItem } from '@/components/ListItem';
+import { UpdateBanner } from '@/components/UpdateBanner';
 import { PiggyContributionModal } from '@/components/PiggyContributionModal';
 import { RedistributeLeftoverTile } from '@/components/RedistributeLeftoverTile';
 import { ordinal } from '@/core/date';
@@ -50,6 +52,7 @@ import { useSplitIncomeByGroup } from '@/state/useSplitIncomeByGroup';
 import { useHomeData } from '@/state/useHomeData';
 import { usePiggyData } from '@/state/usePiggyData';
 import { useProfile } from '@/state/useProfile';
+import { openReleaseDownload, useUpdateBanner } from '@/updates/useUpdateCheck';
 import type { BucketEntry } from '@/db';
 import { confirmRecurringEntry, entryCategory, skipRecurringEntry } from '@/db';
 import type { PendingConfirmation } from '@/state/usePendingConfirmations';
@@ -133,6 +136,9 @@ export default function Home() {
 
   // First landing on Home asks for notification permission once, after any open confirm closes (F-84).
   useFirstHomePermissionPrompt(confirmTarget != null);
+
+  // Newer GitHub release to announce (checked at most once a day), or null when there is none or it was dismissed.
+  const update = useUpdateBanner();
 
   // The quick-add menu items, top-to-bottom, mirroring W20nqV's Z3wAIJ overrides:
   // Quick-add speed-dial: Add Income (payments) → Add Expense (shopping_bag).
@@ -320,6 +326,15 @@ export default function Home() {
             <ActionNeededBlock pendings={home.pendingConfirmations} onPress={onPendingPress}>
               {expense.redistributeDue ? <RedistributeLeftoverTile balancePaise={expense.balancePaise} /> : null}
             </ActionNeededBlock>
+          ) : null}
+
+          {/* update notice — informational, so it sits below the action-needed block rather than competing with it. */}
+          {update ? (
+            <UpdateBanner
+              version={update.release.version}
+              onDownload={() => openReleaseDownload(update.release)}
+              onDismiss={update.dismiss}
+            />
           ) : null}
 
           <Divider />

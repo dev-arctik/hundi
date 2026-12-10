@@ -67,6 +67,10 @@ export const appSettings = sqliteTable(
     // Set once Hundi has shown the OS notification prompt, from Home's first landing or Settings → Notifications (F-84).
     // Android 13+ reports a never-asked permission as 'denied', so this is the only record that the one prompt already happened. Not a user-facing setting.
     notificationPromptAsked: integer('notification_prompt_asked', { mode: 'boolean' }).notNull().default(false),
+    // ISO time of the last automatic GitHub release check, so app start checks at most once per 24 h. Null = never checked.
+    updateLastCheckedAt: text('update_last_checked_at'),
+    // The release version whose Home update banner the user dismissed; a newer release shows the banner again. Null = none dismissed.
+    updateDismissedVersion: text('update_dismissed_version'),
     // Display-only currency symbol shown across the app (₹, $, €, £, ¥, د.إ).
     // PREFIX SWAP ONLY — amounts are never converted; stored values stay in
     // integer paise. Distinct from profile.currency_code (the ISO code). The

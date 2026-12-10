@@ -9,7 +9,7 @@
 //   • NOTIFICATIONS — Notifications & Reminders → /settings/notifications (quiet
 //             hours is a section inside that screen, not a separate row)
 //   • DATA — Import & Export → /settings/import-export
-//   • ABOUT — About Hundi → /settings/about (app version shown in the footer line)
+//   • ABOUT — About Hundi → /settings/about, plus "Check for updates" (on-demand GitHub release check; app version also in the footer line)
 // All destinations are built and navigate. All values are reactive (useProfile /
 // useSettings / useCategories); writes happen on the sub-screens, never here.
 
@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
 import { AppBar } from '@/components/AppBar';
+import { Button } from '@/components/Button';
 import { ListItem } from '@/components/ListItem';
 import { SettingsGroup } from '@/components/SettingsGroup';
 import { Surface } from '@/components/Surface';
@@ -28,7 +29,24 @@ import { useCategories } from '@/state/useCategories';
 import { useProfile } from '@/state/useProfile';
 import { useSettings } from '@/state/useSettings';
 import { radius, spacing, typography, useTheme } from '@/theme';
-const APP_VERSION = '1.0.0'; // Hundi for Android — surfaced in the ABOUT group.
+import { APP_VERSION_LABEL } from '@/updates/appVersion';
+import { openReleaseDownload, useUpdateCheck, type ManualCheckState } from '@/updates/useUpdateCheck';
+
+// Copy for the "Check for updates" row in each step of the on-demand check.
+function updateRowCopy(state: ManualCheckState): { headline: string; supporting: string } {
+  switch (state.status) {
+    case 'checking':
+      return { headline: 'Check for updates', supporting: 'Checking…' };
+    case 'upToDate':
+      return { headline: "You're up to date", supporting: `Version ${APP_VERSION_LABEL} is the latest` };
+    case 'available':
+      return { headline: `Hundi ${state.release.version} is available`, supporting: `You have ${APP_VERSION_LABEL}` };
+    case 'failed':
+      return { headline: "Couldn't check for updates", supporting: 'Check your connection and tap to try again' };
+    default:
+      return { headline: 'Check for updates', supporting: `Version ${APP_VERSION_LABEL} installed` };
+  }
+}
 
 // Capitalize a stored work_profile enum ("salaried" → "Salaried") for display.
 function titleCase(s: string | null | undefined): string {
@@ -42,6 +60,9 @@ export default function SettingsMain() {
 
   const profile = useProfile();
   const settings = useSettings();
+  const { state: updateState, check: checkForUpdates } = useUpdateCheck();
+  const updateCopy = updateRowCopy(updateState);
+  const availableRelease = updateState.status === 'available' ? updateState.release : null;
 
   // Live category counts per taxonomy for the CATEGORIES & TAGS rows. The 5 hooks
   // run unconditionally (top-level) and feed a count lookup the hub maps over.
@@ -168,12 +189,31 @@ export default function SettingsMain() {
             chevron
             onPress={() => router.push('/settings/about')}
           />
+          {/* On-demand check, ignoring the daily limit; inert while a check is in flight. */}
+          <ListItem
+            icon="system_update"
+            iconColor={availableRelease ? theme.accent : undefined}
+            headline={updateCopy.headline}
+            supporting={updateCopy.supporting}
+            trailingNode={
+              availableRelease ? (
+                <Button label="Download" variant="secondary" size="sm" onPress={() => openReleaseDownload(availableRelease)} />
+              ) : undefined
+            }
+            onPress={
+              updateState.status === 'checking'
+                ? undefined
+                : availableRelease
+                  ? () => openReleaseDownload(availableRelease)
+                  : checkForUpdates
+            }
+          />
         </SettingsGroup>
 
         {/* footer — free-forever line + app version. */}
         <View style={{ alignItems: 'center', paddingVertical: spacing.s4 }}>
           <Text style={[typography.caption, { color: theme.textMuted }]}>
-            {`Hundi v${APP_VERSION} — free forever · made in India`}
+            {`Hundi v${APP_VERSION_LABEL} — free forever · made in India`}
           </Text>
         </View>
       </ScrollView>
