@@ -4,6 +4,16 @@ A manual-first personal finance manager for Android. Declare your income, split 
 
 Hundi grew out of a personal Notion finance tracker kept from 2022 to 2024. It's the same system with reminders, confirmations and a proper app around it.
 
+<p align="center">
+  <img src=".github/assets/readme/01-home.png" width="180" alt="Home: available to spend, daily budget and recent activity">
+  <img src=".github/assets/readme/02-split.png" width="180" alt="Onboarding: split your salary into Expenses, Investments and Savings">
+  <img src=".github/assets/readme/03-spend.png" width="180" alt="Spend tab: allocated vs spent, piggy banks and every expense">
+  <img src=".github/assets/readme/04-piggy.png" width="180" alt="A piggy bank saving towards a Goa trip">
+  <img src=".github/assets/readme/05-home-dark.png" width="180" alt="Home in dark mode">
+</p>
+
+<p align="center"><sub>Home · Set your split · Spend · Piggy bank · Dark mode — demo data</sub></p>
+
 ## Download
 
 Grab the latest APK from the **[Releases page](https://github.com/dev-arctik/hundi/releases/latest)** and open it on your Android phone (Android will ask you to allow installs from your browser or file manager once).

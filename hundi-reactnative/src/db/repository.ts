@@ -25,6 +25,7 @@ import { formatPaiseDigits } from '@/core/paise';
 import { splitIncomePaise } from '@/core/split';
 
 import { db } from './client';
+import salaryFlagBackfillSql from './migrations/0019_backfill_salary_flag.sql';
 import { appSettings, bucketEntries, categories, notifications, piggyBanks, profile, recurringTemplates } from './schema';
 import type { AppSettings, BucketEntry, Category, EntryStatus, NotificationRecord, PiggyBank, Profile, RecurringTemplate } from './schema';
 
@@ -2285,6 +2286,26 @@ export function validateImportPayload(raw: unknown): ExportPayload {
   return raw as ExportPayload;
 }
 
+// A backup carries at most one valid salary flag: one on an income template, as claimSalaryMarker keeps it.
+// Anything else (several flags, or one on another bucket) can only come from a corrupt or crafted file, so every flag is cleared and the salary backfill decides afresh.
+// A backup from before F-89 (1.0.3 and older) has no isSalary key on any template; its rows default to unflagged and the same backfill runs.
+function normaliseSalaryFlags(templates: RecurringTemplate[]): { rows: RecurringTemplate[]; needsBackfill: boolean } {
+  const predatesFlag = templates.every((t) => !('isSalary' in t));
+  const flagged = templates.filter((t) => t.isSalary === true);
+  const keepOne = flagged.length === 1 && flagged[0].bucketType === 'income';
+  // An explicit isSalary of null or a non-boolean would fail the NOT NULL insert, so anything but true lands as false.
+  const rows = templates.map((t) => ({ ...t, isSalary: keepOne && t.isSalary === true }));
+  return { rows, needsBackfill: predatesFlag || (flagged.length > 0 && !keepOne) };
+}
+
+// Flags the salary template exactly as migration 0019 did, inside the caller's transaction.
+// The SQL is the 0019 file itself (inlined as a string by babel), so the migration and the import share one rule with no copy to drift.
+// That file is frozen because it is already applied on every install, which is what makes it safe to depend on here.
+// It flags at most one template, only when unambiguous, only when none is flagged yet, and only on profile.salary_day, so salary_day never needs to move.
+function backfillSalaryFlag(tx: Tx): void {
+  tx.run(sql.raw(salaryFlagBackfillSql));
+}
+
 // REPLACE all data with the payload's, atomically. Clears all 6 tables then
 // re-inserts the file's rows in one transaction — on ANY error the whole thing
 // rolls back, so the existing DB is never left half-wiped. Validate FIRST
@@ -2298,6 +2319,7 @@ function withoutUpdateCheckState<T extends object>(row: T): T {
 
 export function importAllData(payload: ExportPayload): void {
   const d = payload.data;
+  const salaryFlags = normaliseSalaryFlags(d.recurringTemplates);
   db.transaction((tx) => {
     // Clear (children-first isn't required — no FKs enforced — but harmless).
     tx.delete(bucketEntries).run();
@@ -2312,8 +2334,11 @@ export function importAllData(payload: ExportPayload): void {
     if (d.appSettings.length) tx.insert(appSettings).values(d.appSettings.map(withoutUpdateCheckState)).run();
     if (d.categories.length) tx.insert(categories).values(d.categories).run();
     if (d.piggyBanks.length) tx.insert(piggyBanks).values(d.piggyBanks).run();
-    if (d.recurringTemplates.length) tx.insert(recurringTemplates).values(d.recurringTemplates).run();
+    if (salaryFlags.rows.length) tx.insert(recurringTemplates).values(salaryFlags.rows).run();
     if (d.bucketEntries.length) tx.insert(bucketEntries).values(d.bucketEntries).run();
+
+    // After the inserts, so the rule sees the restored profile.salary_day and templates.
+    if (salaryFlags.needsBackfill) backfillSalaryFlag(tx);
   });
 }
 

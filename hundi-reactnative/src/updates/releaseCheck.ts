@@ -26,12 +26,67 @@ export type UpdateCheckResult =
 
 type GithubAsset = { name?: unknown; browser_download_url?: unknown };
 
-// Every Download link (the asset and the release page alike) lives under this prefix on github.com.
-const RELEASES_URL_PREFIX = 'https://github.com/dev-arctik/hundi/releases/';
+// Every Download link (the asset and the release page alike) lives on this host, under this path.
+const RELEASES_HOST = 'github.com';
+const RELEASES_PATH_PREFIX = '/dev-arctik/hundi/releases/';
+
+// Checks on the RAW string, because URL quietly normalises these away (it resolves "..", turns a backslash into "/", trims spaces and drops a default ":443").
+// Refuses any whitespace, control character or backslash, any ":" in the authority (an explicit port or a password), and any "." or ".." path segment, even percent-encoded.
+function hasUnsafeRawForm(raw: string): boolean {
+  if (/[\s\u0000-\u001f\u007f\\]/.test(raw)) return true;
+  const authorityAndPath = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/.exec(raw);
+  if (!authorityAndPath) return true;
+  const [, authority, path] = authorityAndPath;
+  if (authority.includes(':')) return true;
+  return path.split('/').some((segment) => {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return true; // a malformed escape such as "%zz"
+    }
+    // An encoded "/" would let a segment smuggle a ".." past this split.
+    return decoded === '.' || decoded === '..' || decoded.includes('/');
+  });
+}
 
 // Only links into Hundi's own GitHub releases are ever opened, so a hostile API payload, stored value or imported backup can't point Download at another site or scheme.
+// URL here is Expo's WHATWG polyfill (whatwg-url-minimum) under Hermes and the WHATWG URL under node, so the field checks below mean the same on both.
+// Returns the normalised href (scheme and host lowercased) or null.
+//   https://github.com/dev-arctik/hundi/releases/download/v1.0.4/hundi-v1.0.4.apk -> passes (asset)
+//   https://github.com/dev-arctik/hundi/releases/tag/v1.0.4                      -> passes (tag page)
+//   HTTPS://GitHub.com/dev-arctik/hundi/releases/tag/v1.0.4                      -> passes, returned lowercased
+//   https://github.com/dev-arctik/hundi/releases/../../other/repo                -> null ("..")
+//   https://github.com/dev-arctik/hundi/releases/%2e%2e/%2E./x                   -> null (encoded "..")
+//   https://github.com/dev-arctik/hundi/releases/.%2e/x                          -> null (mixed "..")
+//   https://github.com/dev-arctik/hundi/releases/./tag/v1.0.4                    -> null (".")
+//   https://github.com/dev-arctik/hundi/releases/..%2fx                          -> null (encoded "/")
+//   https://github.com/dev-arctik/hundi/releases\tag/v1.0.4                      -> null (backslash)
+//   http://github.com/dev-arctik/hundi/releases/tag/v1.0.4                       -> null (not https)
+//   https://github.com.evil.com/dev-arctik/hundi/releases/tag/v1.0.4             -> null (host)
+//   https://github.com./dev-arctik/hundi/releases/tag/v1.0.4                     -> null (trailing dot)
+//   https://evil.com/github.com/dev-arctik/hundi/releases/tag/v1.0.4             -> null (host)
+//   https://user@github.com/dev-arctik/hundi/releases/tag/v1.0.4                 -> null (username)
+//   https://github.com:443/dev-arctik/hundi/releases/tag/v1.0.4                  -> null (explicit port)
+//   https://github.com/dev-arctik/hundi-fake/releases/tag/v1.0.4                 -> null (other repo)
+//   " https://github.com/dev-arctik/hundi/releases/tag/v1.0.4"                   -> null (whitespace)
+//   "", null, 42, {}                                                             -> null
 export function trustedReleaseUrl(value: unknown): string | null {
-  return typeof value === 'string' && value.startsWith(RELEASES_URL_PREFIX) ? value : null;
+  if (typeof value !== 'string' || hasUnsafeRawForm(value)) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const trusted =
+    url.protocol === 'https:' &&
+    url.hostname === RELEASES_HOST &&
+    url.username === '' &&
+    url.password === '' &&
+    url.port === '' &&
+    url.pathname.startsWith(RELEASES_PATH_PREFIX);
+  return trusted ? url.href : null;
 }
 
 // Turns the /releases/latest JSON into a version + download link, or null when it isn't a usable stable release.
