@@ -127,6 +127,27 @@
       "when": 1796888643521,
       "tag": "0017_update_check",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796898289332,
+      "tag": "0018_salary_flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796898289833,
+      "tag": "0019_backfill_salary_flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796898423584,
+      "tag": "0020_update_found",
+      "breakpoints": true
     }
   ]
 }

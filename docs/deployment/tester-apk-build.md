@@ -18,6 +18,7 @@ Because `android/` is not tracked, anything hand-edited inside it is reset whene
 | Version (`versionName` / `versionCode`) | `hundi-reactnative/app.json` |
 | Release signing config | `hundi-reactnative/plugins/withReleaseSigning.js` (Expo config plugin, registered in `app.json` `plugins`) |
 | Keystore + passwords | Outside the repo: `~/.android-keys/` and `~/.gradle/gradle.properties` |
+| The release itself (checks, build, verify, publish) | `scripts/release.sh` (see [One-Command Release](#one-command-release)) |
 
 The app itself depends on this release format: on start (at most once per 24 h) and from **Settings → Check for updates**, it reads `https://api.github.com/repos/dev-arctik/hundi/releases/latest`, parses the tag as `vX.Y.Z`, and offers the first `.apk` asset for download (`hundi-reactnative/src/updates/releaseCheck.ts`). See [Publish on GitHub](#publish-on-github).
 
@@ -91,16 +92,39 @@ Both fields live in `hundi-reactnative/app.json` and are bumped **together**:
 
 `android/app/build.gradle`'s `versionCode` / `versionName` are generated from these on prebuild. Don't edit them by hand.
 
-> `package.json`'s `"version"` is not read by the Android build or the app. Leave it.
+> `package.json`'s `"version"` (and `package-lock.json`'s root entries) isn't read by the build or the app, but keep it equal to `expo.version` so the repo has one visible version.
 
 **Bump checklist:**
 
 - [ ] `expo.version` → the new `X.Y.Z`
 - [ ] `expo.android.versionCode` → previous + 1
+- [ ] `package.json` / `package-lock.json` root `version` → the same `X.Y.Z`
 - [ ] Prebuild (below), then check `grep -n "versionCode\|versionName" android/app/build.gradle` shows the new values
 - [ ] Commit the bump
 
-**Current state:** `1.0.3` / `versionCode 4` (the first build signed with the upload keystore).
+**Current state:** `1.0.4` / `versionCode 5`. `1.0.3` / `4` was the first build signed with the upload keystore.
+
+## One-Command Release
+
+After the version bump is committed, one command does the whole release:
+
+```bash
+scripts/release.sh --dry-run release-notes.md   # everything except the pushes and the GitHub Release
+scripts/release.sh release-notes.md             # the real release
+```
+
+It runs these steps in order and stops at the first failure:
+
+1. Reads `version` / `android.versionCode` from `app.json`; the tag is `v<version>`.
+2. Refuses if: not on `dev`; the tree has uncommitted or untracked changes (only `design/hundi_design.pen` is ignored); the tag already exists locally or on `dev-arctik/hundi`; or the version isn't newer than the latest published release.
+3. `npx tsc --noEmit` and `npm run lint -- --max-warnings 0`.
+4. `npx expo prebuild --platform android --no-install`, then `./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a`.
+5. `apksigner verify --print-certs`, and fails unless there is exactly one signer whose SHA-256 is the upload key's (`72e08178…e51846`).
+6. `aapt2 dump badging` must show the app.json version and versionCode, and the APK must contain only `arm64-v8a` native libraries.
+7. Copies the APK to `$TMPDIR/hundi-dist/vX.Y.Z/hundi-vX.Y.Z.apk` (override the folder with `HUNDI_DIST_DIR`), prints its SHA-256, and writes `release-notes.md` there: your notes plus an appended install line, the APK SHA-256 and the certificate SHA-256.
+8. Real run only: `git push origin dev`, `scripts/publish-public.sh "Hundi vX.Y.Z"`, then `gh release create vX.Y.Z <apk> -R dev-arctik/hundi --target main --title "Hundi vX.Y.Z" --notes-file <generated notes> --latest`.
+
+The script never reads the keystore password; Gradle reads it from `~/.gradle/gradle.properties` through the signing plugin. The manual steps below are what it automates, kept for troubleshooting.
 
 ## Pre-Build Checklist
 
@@ -124,7 +148,7 @@ cd hundi-reactnative
 npx expo prebuild --platform android --no-install
 
 cd android
-./gradlew assembleRelease
+./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 
 **Output APK:**
@@ -132,7 +156,7 @@ cd android
 hundi-reactnative/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Build without `-PreactNativeArchitectures=...` for a published APK. The default includes every ABI, so the APK installs on any phone. The arm64-only flag is only for quick local device builds.
+Published APKs are **arm64-v8a only**. That cuts the APK from about 127 MB (all four ABIs) to about 55 MB (measured on 1.0.4). **32-bit-only phones (armeabi-v7a) and x86 devices are not supported** by published builds. The ABI is passed on the command line instead of edited in `android/gradle.properties`, so debug and emulator builds (x86_64) are unaffected and regenerating `android/` doesn't lose it.
 
 ## Verify the Signature
 
@@ -203,6 +227,8 @@ Every later update installs over the top normally.
 | Gradle: "keystore password was incorrect" / "Cannot recover key" | Wrong `HUNDI_UPLOAD_STORE_PASSWORD` or `HUNDI_UPLOAD_KEY_PASSWORD` | Correct the value in `~/.gradle/gradle.properties` |
 | Install fails with **"App not installed"** / `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Installed app signed with a different key (e.g. a debug-signed ≤1.0.2, or a dev build) | See [One-time switch](#one-time-switch-from-debug-signed-builds). Never tell users to uninstall without exporting first. |
 | App doesn't offer an update | Tag isn't `vX.Y.Z`, the release is a draft or pre-release, its version isn't higher than the installed one, or the check ran in the last 24 h | Fix the release; use Settings → Check for updates to bypass the 24 h gate |
+| Install fails with "App not installed" / `INSTALL_FAILED_NO_MATCHING_ABIS` on an old phone | The phone is 32-bit only; published APKs are arm64-only | Not supported. A local all-ABI build (`./gradlew assembleRelease` without the flag) works for that one phone. |
+| `scripts/release.sh` aborts | The message names the failed check (dirty tree, tag exists, version not bumped, wrong signer, wrong ABI) | Fix that and re-run; nothing is pushed before every check passes |
 | Build is tagged with the **previous** version | Bump skipped, or prebuild not re-run after the bump | Bump `app.json`, re-run prebuild, check `build.gradle` |
 | Gradle can't download | No network | Retry with network access |
 
@@ -212,6 +238,7 @@ Release signing with a dedicated upload key is now in place, which was the main 
 
 ## Related
 
+- Release script: `scripts/release.sh` (uses `scripts/publish-public.sh`)
 - Signing plugin: `hundi-reactnative/plugins/withReleaseSigning.js`
 - App manifest / version: `hundi-reactnative/app.json`
 - Update check: `hundi-reactnative/src/updates/` (`releaseCheck.ts`, `useUpdateCheck.ts`, `appVersion.ts`)

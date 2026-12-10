@@ -19,6 +19,9 @@ import m0014 from './0014_dedupe_recurring_pendings.sql';
 import m0015 from './0015_drop_orphan_piggy_templates.sql';
 import m0016 from './0016_notification_prompt_asked.sql';
 import m0017 from './0017_update_check.sql';
+import m0018 from './0018_salary_flag.sql';
+import m0019 from './0019_backfill_salary_flag.sql';
+import m0020 from './0020_update_found.sql';
 
   export default {
     journal,
@@ -40,7 +43,10 @@ m0013,
 m0014,
 m0015,
 m0016,
-m0017
+m0017,
+m0018,
+m0019,
+m0020
     }
   }
   

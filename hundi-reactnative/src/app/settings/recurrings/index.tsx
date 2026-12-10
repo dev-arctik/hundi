@@ -106,7 +106,8 @@ export default function ManageRecurrings() {
               <SettingsGroup key={bucket} label={meta.label}>
                 {items.map((t) => {
                   const paused = !t.isActive;
-                  const schedule = `Monthly · ${ordinal(t.scheduledDay)}`;
+                  // The salary template (F-89) says so in its schedule line; no new component needed.
+                  const schedule = `Monthly · ${ordinal(t.scheduledDay)}${t.isSalary ? ' · Your salary' : ''}`;
                   return (
                     <ListItem
                       key={t.id}

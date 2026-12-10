@@ -12,11 +12,8 @@
 // materializePendingRecurring on the scheduled day, and the user confirms it then
 // via the existing pending-confirmation flow.
 //
-// FIELDS (mirror the .pen): TITLE, AMOUNT, CATEGORY chips (income→income source /
-// expense→expense category / investment→investment type), PAID-WITH chips
-// (expense only), REPEATS-ON day picker, Active toggle, NOTE. The CATEGORY is
-// REQUIRED for every bucket (a category-less template spawns uncategorised rows
-// that skew Home's TOP CATEGORY, F-13); payment + note are optional DEFAULTS.
+// FIELDS (mirror the .pen): TITLE, AMOUNT, CATEGORY chips (income→income source / expense→expense category / investment→investment type), PAID-WITH chips (expense only), REPEATS-ON day picker, "This is my salary" toggle (income only, F-89), Active toggle, NOTE.
+// The CATEGORY is REQUIRED for every bucket (a category-less template spawns uncategorised rows that skew Home's TOP CATEGORY, F-13); payment + note are optional DEFAULTS.
 // All are persisted on the template (columns added in migration 0007) and
 // pre-filled onto the spawned pending entry. Same shared ChipGroup + Add sheets
 // the entry forms use, via categoryConfig() in recurringBuckets.ts.
@@ -87,6 +84,7 @@ export default function EditRecurring() {
   const [paymentMethod, setPaymentMethod] = useState<string | null>(null);
   const [scheduledDay, setScheduledDay] = useState(DEFAULT_DAY);
   const [isActive, setIsActive] = useState(true);
+  const [isSalary, setIsSalary] = useState(false);
   const [note, setNote] = useState('');
 
   // One-shot seed when the template arrives (edit mode). The single
@@ -99,8 +97,12 @@ export default function EditRecurring() {
     setPaymentMethod(existing.defaultPaymentMethod ?? null);
     setScheduledDay(existing.scheduledDay);
     setIsActive(existing.isActive);
+    setIsSalary(existing.isSalary);
     setNote(existing.note ?? '');
   }
+
+  // Only one template can be the salary, so switching it on here moves the marker off this one (named in the toggle's caption).
+  const salaryHolder = bucket === 'income' ? templates.find((t) => t.isSalary && t.id !== editId) ?? null : null;
 
   const [showError, setShowError] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -135,10 +137,11 @@ export default function EditRecurring() {
         (amountPaise ?? 0) !== existing.defaultAmountPaise ||
         scheduledDay !== existing.scheduledDay ||
         isActive !== existing.isActive ||
+        isSalary !== existing.isSalary ||
         (category ?? null) !== existingCategory ||
         (paymentOut ?? null) !== (existing.defaultPaymentMethod ?? null) ||
         (noteOut ?? null) !== (existing.note ?? null))
-    : titleTrim.length > 0 || amountText.length > 0 || category != null || noteTrim.length > 0;
+    : titleTrim.length > 0 || amountText.length > 0 || category != null || noteTrim.length > 0 || isSalary;
 
   const guard = useDiscardGuard(dirty);
 
@@ -157,6 +160,7 @@ export default function EditRecurring() {
         defaultPaymentMethod: paymentOut,
         note: noteOut,
         isActive,
+        isSalary,
       });
     } else {
       addRecurringTemplate({
@@ -169,6 +173,7 @@ export default function EditRecurring() {
         defaultPaymentMethod: paymentOut,
         note: noteOut,
         isActive,
+        isSalary,
       });
     }
     guard.allowLeave();
@@ -280,18 +285,27 @@ export default function EditRecurring() {
         {/* REPEATS ON — day-of-month picker (new shared component). */}
         <DayOfMonthField value={scheduledDay} onChange={setScheduledDay} />
 
+        {/* Salary marker (income only, F-89): the payday reminders follow the one template that has it. */}
+        {bucket === 'income' ? (
+          <ToggleRow
+            title="This is my salary"
+            caption={
+              isSalary && salaryHolder
+                ? `Moves the salary marker from ${salaryHolder.description}`
+                : 'Your payday reminders follow this income'
+            }
+            value={isSalary}
+            onValueChange={setIsSalary}
+          />
+        ) : null}
+
         {/* Active toggle — pause future occurrences without deleting. */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.s3, paddingVertical: spacing.s2 }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[typography.body, { fontFamily: typography.label.fontFamily, color: theme.textPrimary }]}>
-              Active
-            </Text>
-            <Text style={[typography.caption, { color: theme.textSecondary }]}>
-              {`Turn off to pause future ${meta.activeNoun}`}
-            </Text>
-          </View>
-          <Switch value={isActive} onValueChange={setIsActive} />
-        </View>
+        <ToggleRow
+          title="Active"
+          caption={`Turn off to pause future ${meta.activeNoun}`}
+          value={isActive}
+          onValueChange={setIsActive}
+        />
 
         {/* NOTE — optional default note carried onto the spawned entry. */}
         <TextField
@@ -370,6 +384,20 @@ export default function EditRecurring() {
         onKeep={guard.keep}
         onDiscard={guard.discard}
       />
+    </View>
+  );
+}
+
+// A form row with a title, a caption under it and a trailing Switch.
+function ToggleRow({ title, caption, value, onValueChange }: { title: string; caption: string; value: boolean; onValueChange: (value: boolean) => void }) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.s3, paddingVertical: spacing.s2 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[typography.body, { fontFamily: typography.label.fontFamily, color: theme.textPrimary }]}>{title}</Text>
+        <Text style={[typography.caption, { color: theme.textSecondary }]}>{caption}</Text>
+      </View>
+      <Switch value={value} onValueChange={onValueChange} />
     </View>
   );
 }

@@ -71,6 +71,9 @@ export const appSettings = sqliteTable(
     updateLastCheckedAt: text('update_last_checked_at'),
     // The release version whose Home update banner the user dismissed; a newer release shows the banner again. Null = none dismissed.
     updateDismissedVersion: text('update_dismissed_version'),
+    // The newer release the last check found and its download link, so a relaunch inside the 24 h window still shows the Home banner. Null = none found.
+    updateAvailableVersion: text('update_available_version'),
+    updateAvailableUrl: text('update_available_url'),
     // Display-only currency symbol shown across the app (₹, $, €, £, ¥, د.إ).
     // PREFIX SWAP ONLY — amounts are never converted; stored values stay in
     // integer paise. Distinct from profile.currency_code (the ISO code). The
@@ -175,6 +178,9 @@ export const recurringTemplates = sqliteTable(
     defaultPaymentMethod: text('default_payment_method'), // income/expense only; null otherwise
     note: text('note'), // free-form default note carried onto the spawned entry
     isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+    // Marks the ONE income template that is the user's salary, which drives the salary-day reminders (F-89).
+    // At most one row holds it: the repository clears it on every other template in the same transaction that sets it.
+    isSalary: integer('is_salary', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },

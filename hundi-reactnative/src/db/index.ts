@@ -58,6 +58,7 @@ export {
   validateImportPayload,
   setBudgetAlertActive,
   setNotificationPromptAsked,
+  setUpdateAvailable,
   setUpdateDismissedVersion,
   setUpdateLastCheckedAt,
   updateAutoSplitGroup,

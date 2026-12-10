@@ -26,9 +26,12 @@ export type UpdateCheckResult =
 
 type GithubAsset = { name?: unknown; browser_download_url?: unknown };
 
-// Only https links are ever opened, so a malformed or hostile payload can't hand Linking another scheme.
-function httpsUrl(value: unknown): string | null {
-  return typeof value === 'string' && value.startsWith('https://') ? value : null;
+// Every Download link (the asset and the release page alike) lives under this prefix on github.com.
+const RELEASES_URL_PREFIX = 'https://github.com/dev-arctik/hundi/releases/';
+
+// Only links into Hundi's own GitHub releases are ever opened, so a hostile API payload, stored value or imported backup can't point Download at another site or scheme.
+export function trustedReleaseUrl(value: unknown): string | null {
+  return typeof value === 'string' && value.startsWith(RELEASES_URL_PREFIX) ? value : null;
 }
 
 // Turns the /releases/latest JSON into a version + download link, or null when it isn't a usable stable release.
@@ -42,7 +45,7 @@ export function parseLatestRelease(json: unknown): LatestRelease | null {
 
   const assets = Array.isArray(release.assets) ? (release.assets as GithubAsset[]) : [];
   const apk = assets.find((a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.apk'));
-  const url = httpsUrl(apk?.browser_download_url) ?? httpsUrl(release.html_url);
+  const url = trustedReleaseUrl(apk?.browser_download_url) ?? trustedReleaseUrl(release.html_url);
   if (!url) return null;
 
   return { version: formatVersion(parsed), url };

@@ -18,7 +18,7 @@
 // way the scheduler-driven design does — see the RN agent's data-fork note).
 
 import { randomUUID } from 'expo-crypto';
-import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 
 import { clampDayToMonth, entryOccurrenceKey, nextScheduledOccurrence, occurrenceCycleBounds } from '@/core/date';
 import { formatPaiseDigits } from '@/core/paise';
@@ -207,6 +207,14 @@ export function setUpdateDismissedVersion(version: string): void {
     .run();
 }
 
+// Remembers the newer release a check found (or forgets it with null), so the Home banner survives a relaunch without asking GitHub again.
+export function setUpdateAvailable(release: { version: string; url: string } | null): void {
+  db.update(appSettings)
+    .set({ updateAvailableVersion: release?.version ?? null, updateAvailableUrl: release?.url ?? null, updatedAt: new Date().toISOString() })
+    .where(eq(appSettings.id, 1))
+    .run();
+}
+
 // ── Income auto-split (atomic 2–4 entries) ───────────────────────────────────
 
 export type AddAutoSplitArgs = {
@@ -320,6 +328,8 @@ export function runOnboardingTransaction(data: OnboardingSubmitData) {
           scheduledDay: data.salaryDay,
           defaultCategory: 'Salary',
           isActive: true,
+          // The salary marker (F-89): a fresh install has no other template, so nothing needs clearing.
+          isSalary: true,
           createdAt: now,
           updatedAt: now,
         })
@@ -387,6 +397,8 @@ export type AddRecurringTemplateArgs = {
   // Required for bucketType:'piggy' — scopes the template (and its spawned pending
   // rows) to a goal. Null for the single-bucket types.
   piggyBankId?: number | null;
+  // Income only: marks this template as the user's salary (F-89); setting it moves the marker off any other template.
+  isSalary?: boolean;
 };
 
 // ── Category requirement (legacy uncategorised recurrings) ───────────────────
@@ -547,7 +559,27 @@ function insertRecurringTemplate(conn: Tx, a: AddRecurringTemplateArgs): number 
     })
     .returning({ id: recurringTemplates.id })
     .all();
-  return rows[0].id;
+  const templateId = rows[0].id;
+  if (a.isSalary) claimSalaryMarker(conn, templateId, a.bucketType, a.scheduledDay, now);
+  return templateId;
+}
+
+// Makes `templateId` the ONE salary template (F-89): clears the marker on every other template, then sets it here, inside the caller's transaction.
+// profile.salary_day follows the salary template's day, so Home's payday countdown, the salary cycle and the in-app leftover prompt agree with the salary reminders.
+function claimSalaryMarker(conn: Tx, templateId: number, bucketType: string, scheduledDay: number, now: string): void {
+  if (bucketType !== 'income') throw new Error(`claimSalaryMarker: only an income template can be the salary (template ${templateId} is ${bucketType})`);
+  conn
+    .update(recurringTemplates)
+    .set({ isSalary: false, updatedAt: now })
+    .where(and(eq(recurringTemplates.isSalary, true), ne(recurringTemplates.id, templateId)))
+    .run();
+  conn.update(recurringTemplates).set({ isSalary: true, updatedAt: now }).where(eq(recurringTemplates.id, templateId)).run();
+  syncProfileSalaryDay(conn, scheduledDay, now);
+}
+
+// Keeps profile.salary_day on the salary template's day; called whenever the marker is set or the marked template's day moves.
+function syncProfileSalaryDay(conn: Tx, scheduledDay: number, now: string): void {
+  conn.update(profile).set({ salaryDay: scheduledDay, updatedAt: now }).where(eq(profile.id, 1)).run();
 }
 
 export type UpdateRecurringTemplateArgs = Partial<
@@ -561,11 +593,13 @@ export type UpdateRecurringTemplateArgs = Partial<
     | 'defaultPaymentMethod'
     | 'note'
     | 'isActive'
+    | 'isSalary'
   >
 >;
 
 // Update editable fields + updated_at. Re-asserts any provided amount/day/category.
 // A scheduledDay change also moves this cycle's pending row to the new day in the same transaction (F-59, see rekeyCurrentPendingToDay).
+// isSalary true moves the salary marker here; a day change on the salary template moves profile.salary_day with it (F-89).
 export function updateRecurringTemplate(id: number, updates: UpdateRecurringTemplateArgs): void {
   if (updates.defaultAmountPaise != null && updates.defaultAmountPaise <= 0) {
     throw new Error(`recurring template: amount must be > 0 (got ${updates.defaultAmountPaise})`);
@@ -576,7 +610,11 @@ export function updateRecurringTemplate(id: number, updates: UpdateRecurringTemp
   const now = new Date().toISOString();
   db.transaction((tx) => {
     const current = tx
-      .select({ bucketType: recurringTemplates.bucketType, scheduledDay: recurringTemplates.scheduledDay })
+      .select({
+        bucketType: recurringTemplates.bucketType,
+        scheduledDay: recurringTemplates.scheduledDay,
+        isSalary: recurringTemplates.isSalary,
+      })
       .from(recurringTemplates)
       .where(eq(recurringTemplates.id, id))
       .all()[0];
@@ -588,6 +626,10 @@ export function updateRecurringTemplate(id: number, updates: UpdateRecurringTemp
       .set({ ...updates, updatedAt: now })
       .where(eq(recurringTemplates.id, id))
       .run();
+    if (!current) return;
+    const day = updates.scheduledDay ?? current.scheduledDay;
+    if (updates.isSalary === true) claimSalaryMarker(tx, id, current.bucketType, day, now);
+    else if (updates.isSalary === undefined && current.isSalary && day !== current.scheduledDay) syncProfileSalaryDay(tx, day, now);
   });
 }
 
@@ -2249,6 +2291,11 @@ export function validateImportPayload(raw: unknown): ExportPayload {
 // (validateImportPayload) so this only runs on a known-good shape. After commit,
 // the Drizzle change listener fires and every live query re-emits → the app
 // reflects the restored data without a reload.
+// The update-check columns describe this install, not the user's money, so an import never brings them over (and a crafted backup can't plant a Download link).
+function withoutUpdateCheckState<T extends object>(row: T): T {
+  return { ...row, updateLastCheckedAt: null, updateDismissedVersion: null, updateAvailableVersion: null, updateAvailableUrl: null };
+}
+
 export function importAllData(payload: ExportPayload): void {
   const d = payload.data;
   db.transaction((tx) => {
@@ -2262,7 +2309,7 @@ export function importAllData(payload: ExportPayload): void {
 
     // Re-insert verbatim. Each array may be empty; insert() rejects [] so guard.
     if (d.profile.length) tx.insert(profile).values(d.profile).run();
-    if (d.appSettings.length) tx.insert(appSettings).values(d.appSettings).run();
+    if (d.appSettings.length) tx.insert(appSettings).values(d.appSettings.map(withoutUpdateCheckState)).run();
     if (d.categories.length) tx.insert(categories).values(d.categories).run();
     if (d.piggyBanks.length) tx.insert(piggyBanks).values(d.piggyBanks).run();
     if (d.recurringTemplates.length) tx.insert(recurringTemplates).values(d.recurringTemplates).run();

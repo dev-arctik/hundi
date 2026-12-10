@@ -1,33 +1,38 @@
 // src/updates/useUpdateCheck.ts
 // React side of the in-app update check: the gated automatic check behind Home's banner, and the on-demand check behind Settings.
-// The newest release found this session lives in a small zustand store so Home and Settings agree; only the last-check time and the dismissed version persist.
+// The newer release a check finds is stored in app_settings with the last-check time and the dismissed version, so the banner survives a relaunch inside the 24 h window and Home and Settings agree.
 // Nothing here installs anything: Download just opens the APK (or release page) in the browser.
 
 import { useCallback, useEffect, useState } from 'react';
 import { Linking } from 'react-native';
-import { create } from 'zustand';
 
-import { getSettings, setUpdateDismissedVersion, setUpdateLastCheckedAt } from '@/db';
+import { compareVersions, parseVersion } from '@/core/semver';
+import { getSettings, setUpdateAvailable, setUpdateDismissedVersion, setUpdateLastCheckedAt } from '@/db';
 import { useSettings } from '@/state/useSettings';
 
 import { APP_VERSION } from './appVersion';
-import { checkForUpdate, type LatestRelease, type UpdateCheckResult } from './releaseCheck';
+import { checkForUpdate, trustedReleaseUrl, type LatestRelease, type UpdateCheckResult } from './releaseCheck';
 
 // Automatic checks run at most once per this window; Settings' manual check ignores it.
 const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
-
-type UpdateStore = { available: LatestRelease | null };
-
-// Session memory of the newest release found; a cold start inside the 24 h window starts empty again.
-const useUpdateStore = create<UpdateStore>(() => ({ available: null }));
 
 // Runs one check and records it: a definite answer (or a rate-limit refusal) stamps the time, a network or parse failure doesn't, so the next cold start retries.
 async function runCheck(currentVersion: string): Promise<UpdateCheckResult> {
   const result = await checkForUpdate(currentVersion);
   if (result.kind !== 'failed' || result.rateLimited) setUpdateLastCheckedAt(new Date().toISOString());
-  if (result.kind === 'available') useUpdateStore.setState({ available: result.release });
-  if (result.kind === 'upToDate') useUpdateStore.setState({ available: null });
+  if (result.kind === 'available') setUpdateAvailable(result.release);
+  if (result.kind === 'upToDate') setUpdateAvailable(null);
   return result;
+}
+
+// The stored release while it is still newer than this install; null once the install has caught up (or nothing is stored).
+function storedReleaseIfNewer(version: string | null | undefined, url: string | null | undefined): LatestRelease | null {
+  const found = parseVersion(version);
+  const installed = parseVersion(APP_VERSION);
+  // The stored link is re-checked on read, since app_settings can also be written by a backup import.
+  const trustedUrl = trustedReleaseUrl(url);
+  if (!version || !trustedUrl || !found || !installed) return null;
+  return compareVersions(found, installed) > 0 ? { version, url: trustedUrl } : null;
 }
 
 // True when the last recorded check is recent; a missing, unreadable or future stamp (clock moved back) allows a check.
@@ -43,25 +48,31 @@ let autoCheckAttempted = false;
 async function runAutoCheck(): Promise<void> {
   if (autoCheckAttempted || !APP_VERSION) return;
   autoCheckAttempted = true;
-  if (checkedRecently(getSettings()?.updateLastCheckedAt)) return;
+  const settings = getSettings();
+  // After the user installs the update, the stored release is no longer newer, so it is forgotten.
+  if (settings?.updateAvailableVersion != null && !storedReleaseIfNewer(settings.updateAvailableVersion, settings.updateAvailableUrl)) {
+    setUpdateAvailable(null);
+  }
+  if (checkedRecently(settings?.updateLastCheckedAt)) return;
   await runCheck(APP_VERSION);
 }
 
 // Opens the release download in the browser; a missing handler is swallowed rather than crashing the screen.
 export function openReleaseDownload(release: LatestRelease): void {
-  Linking.openURL(release.url).catch(() => {});
+  const url = trustedReleaseUrl(release.url);
+  if (url) Linking.openURL(url).catch(() => {});
 }
 
-// Home: kicks off the gated automatic check and returns the release to announce, unless the user dismissed that version.
+// Home: kicks off the gated automatic check and returns the stored release to announce, unless the user dismissed that version.
 export function useUpdateBanner(): { release: LatestRelease; dismiss: () => void } | null {
-  const available = useUpdateStore((s) => s.available);
   const settings = useSettings();
 
   useEffect(() => {
     void runAutoCheck();
   }, []);
 
-  if (!available || !settings || settings.updateDismissedVersion === available.version) return null;
+  const available = storedReleaseIfNewer(settings?.updateAvailableVersion, settings?.updateAvailableUrl);
+  if (!available || settings?.updateDismissedVersion === available.version) return null;
   return { release: available, dismiss: () => setUpdateDismissedVersion(available.version) };
 }
 

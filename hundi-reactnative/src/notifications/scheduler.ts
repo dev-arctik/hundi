@@ -13,6 +13,7 @@
 //   • All reminders fire at 09:00 local; the month-end leftover nudge at 19:00.
 //   • Salary gets TWO monthly notifications: a heads-up the day before + a
 //     confirm prompt on the day (per overview "day before" + "on the due date").
+//     They follow the template marked as the salary (F-89); see salaryPlan for the unmarked fallback.
 //   • Recurring expense/SIP/piggy → one monthly reminder on each active template's
 //     scheduled_day.
 //   • An occurrence already SETTLED (confirmed or skipped, early or on the day) gets no reminder (F-39).
@@ -164,7 +165,7 @@ const NONE_SETTLED: OccurrenceFilter = () => false;
 const SETTLED_LOOKBACK_DAYS = 62;
 
 // True for an occurrence every one of `templates` has already settled (a confirmed or skipped row inside that occurrence's cycle), using the materializer's own cycle window so "settled" means the same thing everywhere.
-// Several templates share one reminder only for the salary (two jobs paid the same day): it stays until each of them is settled. No templates → nothing is ever settled.
+// Several templates share one reminder only for an unmarked salary (two jobs paid the same day, see salaryPlan): it stays until each of them is settled. No templates → nothing is ever settled.
 function settledFilter(templates: RecurringTemplate[], settled: SettledRecurringOccurrence[]): OccurrenceFilter {
   if (templates.length === 0) return NONE_SETTLED;
   return (occurrence) =>
@@ -289,6 +290,17 @@ async function deliverBudgetAlert(title: string, body: string, data: ReminderDat
   });
 }
 
+// Which day the salary reminders use, and which income templates they stand in for (skipped by the per-template loop, and settling the salary prompt).
+// Marked salary (F-89): its own day, standing in for that one template only, so another income on the same day gets its own reminder.
+// The marker counts only on an ACTIVE template; a paused or missing one falls back like an unmarked install.
+// No marker: profile.salary_day, standing in for every active income template on that day (the pre-F-89 behaviour, kept exactly).
+function salaryPlan(templates: RecurringTemplate[], profileSalaryDay: number | null): { day: number | null; covered: RecurringTemplate[] } {
+  const marked = templates.find((t) => t.bucketType === 'income' && t.isSalary);
+  if (marked) return { day: marked.scheduledDay, covered: [marked] };
+  if (profileSalaryDay == null) return { day: null, covered: [] };
+  return { day: profileSalaryDay, covered: templates.filter((t) => t.bucketType === 'income' && t.scheduledDay === profileSalaryDay) };
+}
+
 // The tail of the reconcile queue: each reconcile starts only after the previous one has finished.
 let reconcileQueue: Promise<void> = Promise.resolve();
 
@@ -326,16 +338,15 @@ async function reconcileNotifications(settings: AppSettings): Promise<void> {
   const reminderAt = shiftOutOfQuietHours(REMINDER_HOUR, 0, settings.quietHoursStart, settings.quietHoursEnd);
   const nudgeAt = shiftOutOfQuietHours(NUDGE_HOUR, 0, settings.quietHoursStart, settings.quietHoursEnd);
 
+  const salary = salaryPlan(templates, profile?.salaryDay ?? null);
+
   // 1. Salary — heads-up the day before + confirm on the day. Both tagged
   //    salary_due → a single EARLIER history row per month.
-  if (settings.notifySalaryReminders && profile?.salaryDay != null) {
-    const day = profile.salaryDay;
+  if (settings.notifySalaryReminders && salary.day != null) {
+    const day = salary.day;
     const salaryData: ReminderData = { type: 'salary_due', route: '/income' };
     // A salary already confirmed or skipped early from UPCOMING needs neither its heads-up nor its on-day prompt (F-39).
-    const salarySettled = settledFilter(
-      templates.filter((t) => t.bucketType === 'income' && t.scheduledDay === day),
-      settled,
-    );
+    const salarySettled = settledFilter(salary.covered, settled);
     // On-day confirm (clamps per month for days 29–31 via monthlyOccurrences).
     await scheduleMonthly(day, reminderAt.hour, reminderAt.minute, 'Did your salary arrive?', 'Confirm your salary to fill your buckets.', salaryData, salarySettled);
     // Heads-up the day before (clamp-safe for days 29–31, F-37).
@@ -344,15 +355,9 @@ async function reconcileNotifications(settings: AppSettings): Promise<void> {
 
   // 2/3/4. Recurring templates → one monthly reminder each, by bucket toggle.
   for (const t of templates) {
-    // The PRIMARY salary is already reminded by the salary block above (driven by
-    // profile.salaryDay). Skip the income template that duplicates it so payday
-    // isn't double-scheduled. Multi-job: a SECOND income template on a DIFFERENT
-    // day still falls through and gets its own single on-day reminder below. When
-    // profile.salaryDay is null there is no salary block, so income templates are
-    // NOT skipped and still notify.
-    if (t.bucketType === 'income' && profile?.salaryDay != null && t.scheduledDay === profile.salaryDay) {
-      continue;
-    }
+    // The salary block above already reminds the templates it stands in for, so skipping them keeps payday from being double-scheduled.
+    // Every other income template, including one on the salary day when a salary is marked, gets its own on-day reminder below.
+    if (salary.covered.includes(t)) continue;
     const enabled =
       t.bucketType === 'expense'
         ? settings.notifyExpenseReminders
@@ -391,15 +396,15 @@ async function reconcileNotifications(settings: AppSettings): Promise<void> {
 
   // 5. Month-end leftover nudge — day before salary, at 19:00.
   // Same clamp-safe day-before path as the salary heads-up, so a day-31 salary gets its nudge on June 29, not on the June 30 payday itself (F-38).
-  if (settings.notifyCycleNudges && profile?.salaryDay != null) {
+  if (settings.notifyCycleNudges && salary.day != null) {
     await scheduleDayBeforeSalary(
-      profile.salaryDay,
+      salary.day,
       nudgeAt.hour,
       nudgeAt.minute,
       'Redistribute your leftover?',
       'Move any leftover Expense balance into Savings or Investments before your next cycle.',
       { type: 'cycle_nudge', route: '/spend/redistribute' },
-      nudgeSettledFilter(profile.salaryDay),
+      nudgeSettledFilter(salary.day),
     );
   }
 

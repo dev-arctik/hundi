@@ -98,9 +98,9 @@ function NotificationSync() {
         settings.quietHoursEnd,
         // Reminder bodies show amounts with this symbol; CurrencySync, mounted just above, has already pushed it into the formatter by the time this runs (F-82).
         settings.currencySymbol,
-        // Every template field a reminder reads: whether and when it fires, its deep link, and the name + amount in its text (F-80).
+        // Every template field a reminder reads: whether and when it fires, its deep link, the name + amount in its text (F-80), and the salary marker that picks the salary reminders (F-89).
         templates
-          .map((t) => `${t.id}:${t.isActive}:${t.scheduledDay}:${t.bucketType}:${t.piggyBankId}:${t.defaultAmountPaise}:${t.description}`)
+          .map((t) => `${t.id}:${t.isActive}:${t.scheduledDay}:${t.bucketType}:${t.piggyBankId}:${t.defaultAmountPaise}:${t.description}:${t.isSalary}`)
           .join(','),
         settlementStamp,
         keptCycles,
