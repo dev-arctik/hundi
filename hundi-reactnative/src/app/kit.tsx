@@ -37,6 +37,8 @@ import { Stepper } from '@/components/Stepper';
 import { Surface } from '@/components/Surface';
 import { Switch } from '@/components/Switch';
 import { TextField } from '@/components/TextField';
+import { UpdateCard } from '@/components/UpdateCard';
+import { UpdateRow } from '@/components/UpdateRow';
 import {
   darkColors,
   easing,
@@ -50,6 +52,7 @@ import {
   typography,
   useTheme,
 } from '@/theme';
+import { describeUpdate, type UpdatePhase } from '@/updates/updateState';
 import { MONEY_KEYBOARD, formatMoneyInput } from '@/util/moneyInput';
 
 // Color keys that resolve to a plain hex string (excludes the gradient tuple).
@@ -951,6 +954,42 @@ function BannersSection() {
   );
 }
 
+// ── App update ───────────────────────────────────────────────────────────────
+// Every step of the in-app update, rendered from the real copy with inert actions.
+const DEMO_RELEASE = { version: '1.0.6', url: '' };
+const UPDATE_DEMO_PHASES: { name: string; phase: UpdatePhase }[] = [
+  { name: 'AVAILABLE', phase: { kind: 'idle' } },
+  { name: 'PREPARING', phase: { kind: 'preparing', release: DEMO_RELEASE } },
+  { name: 'DOWNLOADING', phase: { kind: 'downloading', release: DEMO_RELEASE, bytesWritten: 24_100_000, totalBytes: 57_500_000 } },
+  { name: 'READY', phase: { kind: 'ready', release: DEMO_RELEASE, installTried: false } },
+  { name: 'INSTALLING', phase: { kind: 'installing', release: DEMO_RELEASE } },
+  { name: 'FAILED', phase: { kind: 'failed', release: DEMO_RELEASE, reason: 'download' } },
+];
+const ignorePress = () => {};
+
+function AppUpdateSection() {
+  return (
+    <Section
+      eyebrow="NOT IN M3"
+      title="App update"
+      description="The Notification Center's card and Settings' row for each step of an in-app update. Both read one shared state, so they always show the same step."
+    >
+      {UPDATE_DEMO_PHASES.map(({ name, phase }) => {
+        const view = describeUpdate({ release: DEMO_RELEASE, phase });
+        return (
+          <View key={name} style={{ gap: spacing.s3 }}>
+            <SubLabel>{name}</SubLabel>
+            <UpdateCard view={view} onStart={ignorePress} onCancel={ignorePress} onOpenInBrowser={ignorePress} onSkip={ignorePress} />
+            <Card>
+              <UpdateRow view={view} onStart={ignorePress} onCancel={ignorePress} onOpenInBrowser={ignorePress} />
+            </Card>
+          </View>
+        );
+      })}
+    </Section>
+  );
+}
+
 // ── §32 Text fields ──────────────────────────────────────────────────────────
 // A sub-group heading inside a section (mirrors the .pen "STATES" / "ANATOMY
 // VARIANTS" sublabels — meta caps with wide tracking).
@@ -1706,6 +1745,7 @@ const SECTIONS: KitSection[] = [
   { key: 'slider', render: () => <SliderSection /> },
   { key: 'stepper', render: () => <StepperSection /> },
   { key: 'banners', render: () => <BannersSection /> },
+  { key: 'appUpdate', render: () => <AppUpdateSection /> },
   { key: 'splitSetter', render: () => <SplitSetterSection /> },
 ];
 

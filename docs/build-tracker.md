@@ -41,7 +41,9 @@
 
 **2026-12 v1.0.4 (commits `4a02b20`…`734c0c3`, released and confirmed updating in place on a real phone):** salary flag (F-89), the banner remembering a found update (F-92b), `scripts/release.sh` with arm64-only 55 MB APKs (F-93), and Download-link hardening (F-94). F-88 and F-90 were closed as documented-only (user decision). The version is 1.0.4 / versionCode 5. `scripts/release.sh --dry-run` passed: signer `72e08178…e51846`, arm64-v8a only, 55 MB.
 
-**2026-12 v1.0.5 (commits `c8d14f2`…`1d9f4b6`, not yet released):** the salary flag is restored when importing pre-1.0.4 backups (F-95), and Download links get a strict parsed validator (F-96). The version is 1.0.5 / versionCode 6.
+**2026-12 v1.0.5 (commits `c8d14f2`…`1d9f4b6`, released):** the salary flag is restored when importing pre-1.0.4 backups (F-95), and Download links get a strict parsed validator (F-96). The version is 1.0.5 / versionCode 6.
+
+**2026-12 v1.0.6 — in-app update (F-97):** Hundi downloads a new release itself and opens Android's install screen, instead of sending the user to the browser. The notice lives in the Notification Center with a bell badge, not on Home. 1.0.6 itself is still installed through the browser; in-app updating works from the release after it. The version is 1.0.6 / versionCode 7.
 
 **9 things every agent must know before touching anything:**
 
@@ -755,6 +757,7 @@ User taps "Top Up" (or "Withdraw", "Redeem", "Delete", "Confirm contribution")
 | F-94 | Security review: the stored Download URL was trusted on read, so a crafted backup import could plant a link the banner would open. | `734c0c3`: `trustedReleaseUrl` only accepts `https://github.com/dev-arctik/hundi/releases/…` (on parse, on read and on open), and `importAllData` nulls the four update-check columns. |
 | F-95 | Importing a backup made by 1.0.3 left every template unflagged (no `isSalary`), and the 0019 backfill never re-runs. | `c8d14f2`: `importAllData` normalises flags. A pre-flag backup triggers the backfill. A single flag on an income template round-trips. No flag in a 1.0.4+ backup stays unflagged. Several flags or a non-income flag are cleared and then backfilled. The backfill runs the frozen `0019_backfill_salary_flag.sql` itself (one copy of the rule). |
 | F-96 | The Download-link check matched a prefix, so `…/releases/../../other/repo` passed. | `236d2e0`: `trustedReleaseUrl` does raw pre-checks (whitespace, backslash, any authority `:`, dot segments in any percent-encoding) and then requires a WHATWG `URL` with https, host exactly `github.com`, no credentials or port, and a path under `/dev-arctik/hundi/releases/`. 31-case table passes on node and Hermes. A query string is still accepted (same GitHub page). |
+| F-97 | Updating meant downloading the APK in a browser, finding the file and opening it. | One shared store (`src/updates/updateStore.ts`) drives the Notification Center's `UpdateCard` and Settings' `UpdateRow`; Home itself shows no update card, only +1 on the bell badge until the update is installed or skipped (user decision): ask GitHub again → download to `cache/updates` with progress and Cancel → check the exact size → open Android's install screen (`expo-intent-launcher`, `REQUEST_INSTALL_PACKAGES`). A finished file is named by version and size, so it is reused after a refusal or relaunch; leftovers are cleaned at start. The browser stays as the fallback. No migration. Verified on an Android 15 emulator: a test build labelled 1.0.4 updated itself to the published 1.0.5 with data intact, plus cancel, restart, offline, killed mid-download, refused permission and skip. Google Play restricts this permission, so a Play build would need it removed. |
 
 ### 🟡 Medium (still open)
 

@@ -9,6 +9,8 @@
 //                      from useExpenseData). Each carries a stable per-cycle
 //                      dedup_key; a dismissed one (per the log) is filtered out
 //                      here so Dismiss STICKS while the cause holds.
+//                      Also an available app update, which is never logged: it
+//                      stays until it is installed or skipped.
 //   EARLIER          — REAL stored history from the `notifications` table
 //                      (useNotificationLog), ordered fired_at desc: piggy-goal
 //                      items, scheduler-fired reminders, and past (now-cleared)
@@ -20,6 +22,7 @@
 
 import { formatRupees, formatSignedRupees } from '@/util/money';
 import type { LogNotificationArgs, NotificationRecord } from '@/db';
+import { useHasUpdateNotice } from '@/updates/useUpdateCheck';
 
 import { useExpenseData } from './useExpenseData';
 import { useNotificationLog } from './useNotificationLog';
@@ -103,13 +106,24 @@ export type FeedItem = {
   actions: FeedAction[];
 };
 
+// Marks where the app-update card goes. It carries no copy, because the card reads the live download itself and progress must not rebuild the feed.
+export type AppUpdateEntry = { id: 'app-update'; section: 'attention'; filter: 'alerts' };
+
+export type FeedEntry = FeedItem | AppUpdateEntry;
+
+const APP_UPDATE_ENTRY: AppUpdateEntry = { id: 'app-update', section: 'attention', filter: 'alerts' };
+
+export function isAppUpdate(entry: FeedEntry): entry is AppUpdateEntry {
+  return entry.id === APP_UPDATE_ENTRY.id;
+}
+
 // Icon tone keys — resolved to a concrete color in the screen (some are constant
 // brand hues, some theme-flipping). Mirrors the .pen card icon colors.
 export type FeedTone = 'accent' | 'red' | 'amber' | 'emerald';
 
 export type NotificationFeed = {
-  items: FeedItem[];
-  /** Total actionable count (TODAY + ATTENTION) — the bell badge / "X new" count. */
+  items: FeedEntry[];
+  /** Total actionable count (TODAY + ATTENTION). */
   actionableCount: number;
   /** Unread stored rows (read_at IS NULL) — informational unread total. */
   unreadCount: number;
@@ -218,9 +232,12 @@ export function useNotificationFeed(): NotificationFeed {
   // ── Source 4: the persisted log (dismiss + read state + EARLIER history) ──
   const log = useNotificationLog();
 
+  // ── Source 5: an app update waiting to be installed or skipped ──
+  const hasUpdate = useHasUpdateNotice();
+
   const cycle = cycleKey();
 
-  const items: FeedItem[] = [];
+  const items: FeedEntry[] = [];
   // Alerts to persist (insert-if-absent) — reconciled into the log by the screen.
   const toLog: LogNotificationArgs[] = [];
 
@@ -311,6 +328,9 @@ export function useNotificationFeed(): NotificationFeed {
       });
     }
   }
+
+  // NEEDS ATTENTION — the app update, after the money alerts.
+  if (hasUpdate) items.push(APP_UPDATE_ENTRY);
 
   // Goal-reached piggies → persisted as informational history (NOT a live card).
   // Once logged they live in EARLIER (below), surviving across launches and even

@@ -9,8 +9,9 @@
 //
 // BOTH chrome pieces are persistent (rendered ONCE here, outside the pager) so
 // they don't slide with the swipe: the AppBar header on top and the BottomNav on
-// the bottom. The header's bell badge shows the GLOBAL pending-confirmation count
+// the bottom. The header's bell badge shows the GLOBAL pending-confirmation count, plus one for an app update
 // (it routes to the shared /notifications), so it's identical on every tab.
+// The daily update check starts here too, next to the bell that announces what it finds.
 //
 // Detail/add/transfer routes live OUTSIDE this group as root Stack siblings, so
 // they push OVER the whole scaffold.
@@ -24,6 +25,7 @@ import { AppBar } from '@/components/AppBar';
 import { BottomNav, NavTab } from '@/components/BottomNav';
 import { usePendingConfirmations } from '@/state/usePendingConfirmations';
 import { spacing, useTheme } from '@/theme';
+import { useAutoUpdateCheck, useHasUpdateNotice } from '@/updates/useUpdateCheck';
 
 // The 5 tab routes, in registration order. Each name MUST match both a file in
 // this directory (home.tsx, income.tsx, …) AND a key in BottomNav's TABS.
@@ -44,10 +46,12 @@ const TRANSPARENT_NAV_THEME = {
 
 // Persistent top header — the wordmark AppBar with a notifications bell + settings.
 // Rendered once above the pager so it stays put while tabs swipe underneath. The
-// bell badge is the global count of pending confirmations across all buckets.
+// bell badge is the global count of pending confirmations across all buckets, plus one while an app update is waiting.
+// Like a confirmation, an update stays counted after the Center is opened, until it is installed or skipped.
 function PersistentHeader() {
   const insets = useSafeAreaInsets();
   const pendingCount = usePendingConfirmations().length;
+  const updateCount = useHasUpdateNotice() ? 1 : 0;
 
   return (
     // Transparent surrounding — the AppBar floats on the shared TabsLayout scaffold
@@ -64,7 +68,7 @@ function PersistentHeader() {
       <AppBar
         logo
         trailingActions={[
-          { icon: 'notifications', onPress: () => router.push('/notifications'), badge: pendingCount },
+          { icon: 'notifications', onPress: () => router.push('/notifications'), badge: pendingCount + updateCount },
           { icon: 'settings', onPress: () => router.push('/settings') },
         ]}
       />
@@ -123,6 +127,7 @@ function ScaffoldTabBar({ state, navigation }: MaterialTopTabBarProps) {
 
 export default function TabsLayout() {
   const theme = useTheme();
+  useAutoUpdateCheck();
 
   // Header (fixed) → swipe pager (fills) → BottomNav (custom tabBar, fixed). Only
   // the pager swipes; both chrome pieces stay put.

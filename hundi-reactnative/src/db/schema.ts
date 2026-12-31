@@ -69,9 +69,9 @@ export const appSettings = sqliteTable(
     notificationPromptAsked: integer('notification_prompt_asked', { mode: 'boolean' }).notNull().default(false),
     // ISO time of the last automatic GitHub release check, so app start checks at most once per 24 h. Null = never checked.
     updateLastCheckedAt: text('update_last_checked_at'),
-    // The release version whose Home update banner the user dismissed; a newer release shows the banner again. Null = none dismissed.
+    // The release version the user skipped in the Notification Center; a newer release is announced again. Null = none skipped.
     updateDismissedVersion: text('update_dismissed_version'),
-    // The newer release the last check found and its download link, so a relaunch inside the 24 h window still shows the Home banner. Null = none found.
+    // The newer release the last check found and its download link, so a relaunch inside the 24 h window still shows the update. Null = none found.
     updateAvailableVersion: text('update_available_version'),
     updateAvailableUrl: text('update_available_url'),
     // Display-only currency symbol shown across the app (₹, $, €, £, ¥, د.إ).

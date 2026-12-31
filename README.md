@@ -18,7 +18,7 @@ Hundi grew out of a personal Notion finance tracker kept from 2022 to 2024. It's
 
 Grab the latest APK from the **[Releases page](https://github.com/dev-arctik/hundi/releases/latest)** and open it on your Android phone (Android will ask you to allow installs from your browser or file manager once).
 
-Hundi isn't on the Play Store. The app checks this repo's Releases for new versions and tells you when an update is available.
+Hundi isn't on the Play Store. The app checks this repo's Releases for new versions and tells you under the bell when an update is available, then downloads it for you to confirm on Android's install screen.
 
 ## How it works
 

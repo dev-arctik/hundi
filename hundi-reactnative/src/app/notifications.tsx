@@ -3,7 +3,7 @@
 // RN realization of design/hundi_design.pen frame iydGo). A back AppBar, a filter
 // chip row (All / Income / Spend / Alerts), then dated/severity sections of
 // notification cards: TODAY · NEW (actionable confirmations), NEEDS ATTENTION
-// (over-budget / leftover-redistribute alerts), EARLIER (informational, dimmed).
+// (over-budget / leftover-redistribute alerts, and an app update), EARLIER (informational, dimmed).
 // A "Notification settings" chip footer routes to Settings. The empty state shows
 // when nothing matches the active filter.
 //
@@ -19,15 +19,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 
 import { AppBar } from '@/components/AppBar';
-import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { Icon } from '@/components/Icon';
-import { Surface } from '@/components/Surface';
+import { NotificationCard } from '@/components/NotificationCard';
+import { UpdateCard } from '@/components/UpdateCard';
 import { uncategorisedBucket } from '@/core/recurringBuckets';
 import {
   confirmRecurringEntry,
@@ -38,9 +38,10 @@ import {
   skipRecurringEntry,
 } from '@/db';
 import { useBucketBalance } from '@/state/useBucketBalance';
-import { useNotificationFeed } from '@/state/useNotificationFeed';
-import type { FeedAction, FeedFilter, FeedItem, FeedSection, FeedTone } from '@/state/useNotificationFeed';
+import { isAppUpdate, useNotificationFeed } from '@/state/useNotificationFeed';
+import type { FeedAction, FeedEntry, FeedFilter, FeedItem, FeedSection, FeedTone } from '@/state/useNotificationFeed';
 import { brandGradients, radius, spacing, typography, useShadows, useTheme } from '@/theme';
+import { useUpdateNotice } from '@/updates/useUpdateCheck';
 import { transferBlockReason } from '@/util/transferGuard';
 
 // The filter chips, left-to-right (the .pen R4nrp filter-row). 'all' is the
@@ -116,7 +117,7 @@ export default function Notifications() {
 
   // Group the visible items by section, preserving the feed's within-section order.
   const bySection = useMemo(() => {
-    const map: Record<FeedSection, FeedItem[]> = { today: [], attention: [], earlier: [] };
+    const map: Record<FeedSection, FeedEntry[]> = { today: [], attention: [], earlier: [] };
     for (const i of visible) map[i.section].push(i);
     return map;
   }, [visible]);
@@ -155,11 +156,6 @@ export default function Notifications() {
         if (item.dedupKey) dismissNotification(item.dedupKey);
         break;
     }
-  };
-
-  // Tap the whole card → deep-link to its bucket (when it has a route).
-  const onCardPress = (item: FeedItem) => {
-    if (item.route) router.push(item.route);
   };
 
   const eyebrowColor = (tone: 'accent' | 'amber' | 'muted') =>
@@ -230,15 +226,29 @@ export default function Notifications() {
                   {/* cards — one NotificationCard per item. EARLIER cards are
                       informational (dimmed flat surface, no actions). */}
                   <View style={{ gap: s.key === 'earlier' ? spacing.s3 : spacing.s4 }}>
-                    {sectionItems.map((item) => (
-                      <NotificationCard
-                        key={item.id}
-                        item={item}
-                        iconColor={toneColor(item.tone)}
-                        onPress={() => onCardPress(item)}
-                        onAction={(a) => runAction(item, a)}
-                      />
-                    ))}
+                    {sectionItems.map((item) => {
+                      if (isAppUpdate(item)) return <UpdateNotice key={item.id} />;
+                      const { route } = item;
+                      return (
+                        <NotificationCard
+                          key={item.id}
+                          icon={item.icon}
+                          iconColor={toneColor(item.tone)}
+                          title={item.title}
+                          body={item.body}
+                          timeAgo={item.timeAgo}
+                          dimmed={s.key === 'earlier'}
+                          // Tapping the text opens the bucket the item belongs to, when it has one.
+                          onPress={route ? () => router.push(route) : undefined}
+                          // First action is the ghost dismiss; the last is primary.
+                          actions={item.actions.map((a, i) => ({
+                            label: a.label,
+                            primary: i === item.actions.length - 1,
+                            onPress: () => runAction(item, a),
+                          }))}
+                        />
+                      );
+                    })}
                   </View>
                 </View>
               );
@@ -291,115 +301,18 @@ export default function Notifications() {
   );
 }
 
-// ── NotificationCard ────────────────────────────────────────────────────────
-// One feed card. Actionable cards (TODAY / NEEDS ATTENTION) are raised neumorphic
-// Surfaces with an icon-tile + text column and an action-button row; EARLIER
-// cards are dimmed flat surfaces with a timestamp and no actions (the .pen z9U421
-// treatment, opacity 0.85). Mirrors the .pen card-* structure exactly.
-function NotificationCard({
-  item,
-  iconColor,
-  onPress,
-  onAction,
-}: {
-  item: FeedItem;
-  iconColor: string;
-  onPress: () => void;
-  onAction: (action: FeedAction) => void;
-}) {
-  const theme = useTheme();
-  const shadows = useShadows();
-
-  const isEarlier = item.section === 'earlier';
-
-  // The shared leading icon-tile + text column (the .pen row-content / main-col).
-  // Wrapped in a Pressable when the card has a deep-link route (taps the header
-  // area to open the relevant bucket); the action-button row stays separate.
-  const headerInner = (
-    <View style={{ flexDirection: 'row', gap: spacing.s3, alignSelf: 'stretch' }}>
-      {/* icon-tile — inset circular well holding the tone-colored glyph. */}
-      <View
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: radius.pill,
-          backgroundColor: shadows.insetFill,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Icon name={item.icon} size={18} color={iconColor} />
-      </View>
-
-      <View style={{ flex: 1, gap: 2 }}>
-        {/* title row — title + optional timestamp (EARLIER cards show the time). */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.s2 }}>
-          <Text
-            style={[
-              typography.body,
-              { flex: 1, fontFamily: typography.label.fontFamily, color: theme.textPrimary },
-            ]}
-          >
-            {item.title}
-          </Text>
-          {item.timeAgo ? (
-            <Text style={[typography.micro, { color: theme.textSecondary }]}>{item.timeAgo}</Text>
-          ) : null}
-        </View>
-        <Text style={[typography.caption, { color: theme.textSecondary }]}>{item.body}</Text>
-      </View>
-    </View>
-  );
-
-  // Make the header tappable only when there's a route to open; dims on press.
-  const header = item.route ? (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
-      {headerInner}
-    </Pressable>
-  ) : (
-    headerInner
-  );
-
-  // EARLIER — dimmed flat surface (elevated bg, no shadow), informational only.
-  if (isEarlier) {
-    return (
-      <View
-        style={{
-          backgroundColor: theme.surface,
-          borderRadius: radius.md,
-          padding: spacing.s4,
-          opacity: 0.85,
-          alignSelf: 'stretch',
-        }}
-      >
-        {header}
-      </View>
-    );
-  }
-
-  // TODAY / NEEDS ATTENTION — raised neumorphic card with an action-button row.
+// ── UpdateNotice ────────────────────────────────────────────────────────────
+// The app-update card. Its own component so download progress re-renders only this card, not the whole list.
+function UpdateNotice() {
+  const update = useUpdateNotice();
+  if (!update) return null;
   return (
-    <Surface
-      elevation="raised"
-      radius={radius.md}
-      style={{ padding: spacing.s4, gap: spacing.s4, alignSelf: 'stretch' }}
-    >
-      {header}
-
-      {item.actions.length > 0 ? (
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.s3 }}>
-          {item.actions.map((a, i) => (
-            <Button
-              key={`${a.kind}-${i}`}
-              label={a.label}
-              // First action is the secondary/ghost dismiss; the last is primary.
-              variant={i === item.actions.length - 1 ? 'primary' : 'ghost'}
-              size="sm"
-              onPress={() => onAction(a)}
-            />
-          ))}
-        </View>
-      ) : null}
-    </Surface>
+    <UpdateCard
+      view={update.view}
+      onStart={update.start}
+      onCancel={update.cancel}
+      onOpenInBrowser={update.openInBrowser}
+      onSkip={update.skip}
+    />
   );
 }

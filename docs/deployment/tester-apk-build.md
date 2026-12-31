@@ -20,7 +20,7 @@ Because `android/` is not tracked, anything hand-edited inside it is reset whene
 | Keystore + passwords | Outside the repo: `~/.android-keys/` and `~/.gradle/gradle.properties` |
 | The release itself (checks, build, verify, publish) | `scripts/release.sh` (see [One-Command Release](#one-command-release)) |
 
-The app itself depends on this release format: on start (at most once per 24 h) and from **Settings → Check for updates**, it reads `https://api.github.com/repos/dev-arctik/hundi/releases/latest`, parses the tag as `vX.Y.Z`, and offers the first `.apk` asset for download (`hundi-reactnative/src/updates/releaseCheck.ts`). See [Publish on GitHub](#publish-on-github).
+The app itself depends on this release format: on start (at most once per 24 h) and from **Settings → Check for updates**, it reads `https://api.github.com/repos/dev-arctik/hundi/releases/latest`, parses the tag as `vX.Y.Z`, and offers the first `.apk` asset (`hundi-reactnative/src/updates/releaseCheck.ts`). Builds after 1.0.5 download it inside Hundi and open Android's install screen; 1.0.3–1.0.5 open it in the browser. See [Publish on GitHub](#publish-on-github).
 
 > **WARNING: Back up the keystore and its password. Losing either means no more updates can be installed over existing installs.** Android only accepts an update signed with the same key as the installed app. Without the key, every user would have to uninstall (wiping their local data) to move to a new build. Keep at least one offline copy of `hundi-release.keystore` and its password in a password manager, separate from this Mac.
 
@@ -102,7 +102,7 @@ Both fields live in `hundi-reactnative/app.json` and are bumped **together**:
 - [ ] Prebuild (below), then check `grep -n "versionCode\|versionName" android/app/build.gradle` shows the new values
 - [ ] Commit the bump
 
-**Current state:** `1.0.5` / `versionCode 6`. `1.0.3` / `4` was the first build signed with the upload keystore.
+**Current state:** `1.0.6` / `versionCode 7`. `1.0.3` / `4` was the first build signed with the upload keystore.
 
 ## One-Command Release
 
@@ -199,7 +199,7 @@ gh release create v1.0.3 /tmp/hundi-v1.0.3.apk \
   --repo dev-arctik/hundi --title "Hundi 1.0.3" --notes "<what changed>"
 ```
 
-Within 24 h of their last check, installed apps show a Home banner "Hundi X.Y.Z is available" with **Download**. Settings → **Check for updates** finds it immediately.
+Within 24 h of their last check, installed apps announce "Hundi X.Y.Z is available": a badge on the bell and a card with **Update** in Notifications (on 1.0.3–1.0.5, a Home banner with **Download**, which opens the browser). Settings → **Check for updates** finds it immediately.
 
 ## Install Instructions (for users)
 
@@ -209,7 +209,7 @@ Within 24 h of their last check, installed apps show a Home banner "Hundi X.Y.Z 
 
 ### One-time switch from debug-signed builds
 
-Builds up to and including `1.0.2` were signed with the **debug key**. `1.0.3` onwards use the upload key, so **Android will refuse to install 1.0.3 over a debug-signed 1.0.2**. Existing testers need this one-time move:
+Builds up to and including `1.0.2` were signed with the **debug key**. `1.0.3` onwards use the upload key, so **Android will refuse to install 1.0.3 over a debug-signed 1.0.2**. Existing testers need this one-time move (or the [in-place alternative](#in-place-alternative-key-rotated-build) below):
 
 1. In the old app: Settings → Import & Export → **Export as JSON**.
 2. Uninstall the old app.
@@ -217,6 +217,14 @@ Builds up to and including `1.0.2` were signed with the **debug key**. `1.0.3` o
 4. Settings → Import & Export → **Import from file**.
 
 Every later update installs over the top normally.
+
+### In-place alternative: key-rotated build
+
+A 1.0.2 install can also be updated without uninstalling, using the official APK re-signed so that the debug key vouches for the upload key (APK Signature Scheme v3 rotation, Android 9+). This was verified on 2026-12-31, on an emulator and on a real Android 17 phone: 1.0.2 → 1.0.5 kept all data.
+
+1. `apksigner rotate` creates the lineage from the debug key to the upload key. The debug key's capabilities must be `--set-installed-data true --set-permission true --set-shared-uid false --set-rollback false --set-auth false`. With permission `false`, Android refuses the update with `INSTALL_FAILED_DUPLICATE_PERMISSION`.
+2. `apksigner sign --lineage … --rotation-min-sdk-version 28` signs with the debug key, then `--next-signer` with the upload key. Type the keystore password at a hidden prompt, never on the command line.
+3. Send that file only to people still on 1.0.2 or older, and have them export a backup first. Don't attach it to the GitHub Release, because the app offers the first `.apk` asset. Normal releases install over it afterwards.
 
 ## Troubleshooting
 
@@ -241,5 +249,5 @@ Release signing with a dedicated upload key is now in place, which was the main 
 - Release script: `scripts/release.sh` (uses `scripts/publish-public.sh`)
 - Signing plugin: `hundi-reactnative/plugins/withReleaseSigning.js`
 - App manifest / version: `hundi-reactnative/app.json`
-- Update check: `hundi-reactnative/src/updates/` (`releaseCheck.ts`, `useUpdateCheck.ts`, `appVersion.ts`)
+- Update check: `hundi-reactnative/src/updates/` (`releaseCheck.ts`, `updateStore.ts`, `updateState.ts`, `apkInstaller.ts`, `useUpdateCheck.ts`, `appVersion.ts`)
 - Data model / migration conventions: `docs/tech-overview.md`

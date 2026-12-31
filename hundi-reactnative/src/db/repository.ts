@@ -200,7 +200,7 @@ export function setUpdateLastCheckedAt(iso: string): void {
     .run();
 }
 
-// Hides the Home update banner for this release version only; a newer release shows it again.
+// Hides the Notification Center's update card for this release version only; a newer release shows it again.
 export function setUpdateDismissedVersion(version: string): void {
   db.update(appSettings)
     .set({ updateDismissedVersion: version, updatedAt: new Date().toISOString() })
@@ -208,7 +208,7 @@ export function setUpdateDismissedVersion(version: string): void {
     .run();
 }
 
-// Remembers the newer release a check found (or forgets it with null), so the Home banner survives a relaunch without asking GitHub again.
+// Remembers the newer release a check found (or forgets it with null), so the update card survives a relaunch without asking GitHub again.
 export function setUpdateAvailable(release: { version: string; url: string } | null): void {
   db.update(appSettings)
     .set({ updateAvailableVersion: release?.version ?? null, updateAvailableUrl: release?.url ?? null, updatedAt: new Date().toISOString() })

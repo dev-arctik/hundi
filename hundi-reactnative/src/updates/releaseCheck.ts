@@ -1,5 +1,6 @@
 // src/updates/releaseCheck.ts
-// Hundi's only network call: asks GitHub for the latest published release and says whether it is newer than this install.
+// Asks GitHub for the latest published release and says whether it is newer than this install.
+// Hundi talks to the network in two places only: this check, and the APK download the user starts from it (apkInstaller.ts).
 // It sends nothing about the user (no auth, no ids, no body), only a plain GET with GitHub's JSON Accept header.
 // parseLatestRelease is pure so the JSON handling can be reasoned about without the network.
 
@@ -10,11 +11,23 @@ export const LATEST_RELEASE_URL = 'https://api.github.com/repos/dev-arctik/hundi
 // Long enough for a slow mobile link, short enough that a dead network never leaves Settings spinning.
 const REQUEST_TIMEOUT_MS = 10_000;
 
-export type LatestRelease = {
+// What app_settings remembers about a found release: enough to announce it and to open it in the browser.
+export type ReleaseLink = {
   /** Display version without the "v", e.g. "1.0.4". */
   version: string;
   /** Direct .apk download when the release has one, else the release page. */
   url: string;
+};
+
+export type ApkAsset = {
+  url: string;
+  /** Exact file size GitHub reports, which the finished download must match. */
+  sizeBytes: number;
+};
+
+export type LatestRelease = ReleaseLink & {
+  /** The file Hundi can download itself, or null when the release only has something a browser can open. */
+  apk: ApkAsset | null;
 };
 
 // `upToDate` also covers "no release published yet" (HTTP 404), which is a definitive answer, not a failure.
@@ -24,11 +37,13 @@ export type UpdateCheckResult =
   | { kind: 'upToDate' }
   | { kind: 'failed'; rateLimited: boolean };
 
-type GithubAsset = { name?: unknown; browser_download_url?: unknown };
+type GithubAsset = { name?: unknown; browser_download_url?: unknown; size?: unknown };
 
 // Every Download link (the asset and the release page alike) lives on this host, under this path.
 const RELEASES_HOST = 'github.com';
 const RELEASES_PATH_PREFIX = '/dev-arctik/hundi/releases/';
+// Uploaded files sit one level deeper than release pages.
+const ASSET_PATH_PREFIX = `${RELEASES_PATH_PREFIX}download/`;
 
 // Checks on the RAW string, because URL quietly normalises these away (it resolves "..", turns a backslash into "/", trims spaces and drops a default ":443").
 // Refuses any whitespace, control character or backslash, any ":" in the authority (an explicit port or a password), and any "." or ".." path segment, even percent-encoded.
@@ -89,6 +104,15 @@ export function trustedReleaseUrl(value: unknown): string | null {
   return trusted ? url.href : null;
 }
 
+// The asset as something Hundi may download and hand to Android: a trusted link to an uploaded .apk file with a known size, else null.
+function downloadableApk(asset: GithubAsset | undefined): ApkAsset | null {
+  const url = trustedReleaseUrl(asset?.browser_download_url);
+  const sizeBytes = asset?.size;
+  if (!url || typeof sizeBytes !== 'number' || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) return null;
+  const { pathname } = new URL(url);
+  return pathname.startsWith(ASSET_PATH_PREFIX) && pathname.toLowerCase().endsWith('.apk') ? { url, sizeBytes } : null;
+}
+
 // Turns the /releases/latest JSON into a version + download link, or null when it isn't a usable stable release.
 export function parseLatestRelease(json: unknown): LatestRelease | null {
   if (typeof json !== 'object' || json === null) return null;
@@ -103,7 +127,7 @@ export function parseLatestRelease(json: unknown): LatestRelease | null {
   const url = trustedReleaseUrl(apk?.browser_download_url) ?? trustedReleaseUrl(release.html_url);
   if (!url) return null;
 
-  return { version: formatVersion(parsed), url };
+  return { version: formatVersion(parsed), url, apk: downloadableApk(apk) };
 }
 
 // Never throws: every network, HTTP or JSON problem collapses into `failed` so callers can stay silent.
