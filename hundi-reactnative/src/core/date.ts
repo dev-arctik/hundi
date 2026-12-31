@@ -132,12 +132,11 @@ export function isInOccurrenceCycle(entryDateISO: string, scheduledDay: number, 
 }
 
 /**
- * Start of the CURRENT cycle anchored on a monthly day: the most recent
+ * Start of the cycle anchored on a monthly day alone: the most recent
  * occurrence (today inclusive) of `anchorDay`, clamped per month (31 → Feb 28 —
  * a raw Date(y, m, 31) overflows and shifts the boundary, F-15). Null anchor →
- * the 1st of the current calendar month (the no-single-payday fallback:
- * manual-only freelancers and multi-salary users cycle by calendar month).
- * Shared by the Income "this cycle" chip and Home's TOP CATEGORY tile.
+ * the 1st of the current calendar month.
+ * This is the fallback inside currentSalaryCycle, for when no confirmed salary says when the cycle really began.
  */
 export function cycleStartDate(anchorDay: number | null, today: Date): Date {
   const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -155,6 +154,32 @@ export function cycleStartDate(anchorDay: number | null, today: Date): Date {
         t.getMonth() - 1,
         clampDayToMonth(anchorDay, t.getFullYear(), t.getMonth() - 1),
       );
+}
+
+/**
+ * The current salary cycle and what its start is based on:
+ *   salary    → the day the salary was last confirmed
+ *   scheduled → the salary's due day, because it has never been confirmed yet
+ *   month     → the 1st, because there is no salary to follow
+ */
+export type SalaryCycle = { start: Date; basis: 'salary' | 'scheduled' | 'month' };
+
+/**
+ * A cycle runs from one confirmed salary to the next, so a late salary keeps the previous cycle going instead of resetting on the due date.
+ * Pending and skipped salaries, bonuses and other income never start one: the caller passes only the salary template's confirmed rows.
+ * The start is local midnight of that row's day, so anything else dated the same day belongs to the new cycle.
+ * A salary the user dated in the future is ignored until that day comes, or the current cycle would be empty.
+ *
+ * @param salaryDay       The active salary template's scheduled day, or null when there is none.
+ * @param confirmedDates  Ledger dates (ISO) of that template's confirmed income rows, in any order.
+ */
+export function currentSalaryCycle(salaryDay: number | null, confirmedDates: string[], today: Date): SalaryCycle {
+  if (salaryDay == null) return { start: cycleStartDate(null, today), basis: 'month' };
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime();
+  const received = confirmedDates.map((iso) => new Date(iso).getTime()).filter((time) => time < tomorrow);
+  if (received.length === 0) return { start: cycleStartDate(salaryDay, today), basis: 'scheduled' };
+  const latest = new Date(Math.max(...received));
+  return { start: new Date(latest.getFullYear(), latest.getMonth(), latest.getDate()), basis: 'salary' };
 }
 
 /**

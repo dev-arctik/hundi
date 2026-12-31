@@ -3,14 +3,15 @@
 // frame ApSaa (Income — Add Category sheet), built GENERIC over the taxonomy so
 // the other four "Add custom X" sheets (Expense category, payment method,
 // Saving spend reason, Investment type) reuse it verbatim. Composes the shared
-// BottomSheet + TextField + IconPickerGrid + Banner(note) + Button primitives;
+// BottomSheet + TextField + IconPickerGrid (search + grouped glyphs) + Banner(note) + Button primitives;
 // saving inserts a user row into the seed-data-backed `categories` table, which
 // the parent form's live chip list picks up immediately.
 
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Keyboard, Text, useWindowDimensions, View } from 'react-native';
+import { useKeyboardState } from 'react-native-keyboard-controller';
 
-import { ICON_CATALOG } from '@/data/iconCatalog';
+import { DEFAULT_CATEGORY_ICON } from '@/data/iconCatalog';
 import { insertCategory } from '@/db';
 import type { Category, Taxonomy } from '@/db';
 import { spacing, typography, useTheme } from '@/theme';
@@ -20,6 +21,12 @@ import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { IconPickerGrid } from './IconPickerGrid';
 import { TextField } from './TextField';
+
+// Window height left above the keyboard (dp) that each optional part needs, so the actions and the field in use always stay on screen.
+// Below the first, the picker would be squeezed to less than one row of icons while the name is being typed.
+const MIN_HEIGHT_FOR_PICKER = 510;
+// Below the second, the note gives its space to the icons.
+const MIN_HEIGHT_FOR_NOTE = 720;
 
 type AddCategorySheetProps = {
   visible: boolean;
@@ -57,9 +64,15 @@ export function AddCategorySheet({
   const theme = useTheme();
 
   const [name, setName] = useState('');
-  // Chosen glyph; defaults to the first catalog entry.
-  const [icon, setIcon] = useState(ICON_CATALOG[0].name);
+  const [icon, setIcon] = useState(DEFAULT_CATEGORY_ICON);
   const [showError, setShowError] = useState(false);
+
+  // While searching, the header and name field step aside so the matches have room above the keyboard.
+  const [searchFocused, setSearchFocused] = useState(false);
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardState((s) => (s.isVisible ? s.height : 0));
+  const searching = searchFocused && keyboardHeight > 0;
+  const roomAboveKeyboard = windowHeight - keyboardHeight;
 
   const trimmed = name.trim();
   const isDuplicate = existing.some((c) => c.name.toLowerCase() === trimmed.toLowerCase());
@@ -74,8 +87,9 @@ export function AddCategorySheet({
   // Reset the staged fields so the next open starts clean.
   const reset = () => {
     setName('');
-    setIcon(ICON_CATALOG[0].name);
+    setIcon(DEFAULT_CATEGORY_ICON);
     setShowError(false);
+    setSearchFocused(false);
   };
 
   const close = () => {
@@ -86,6 +100,8 @@ export function AddCategorySheet({
   const onSave = () => {
     if (!trimmed || isDuplicate) {
       setShowError(true);
+      // Searching hides the name field, so bring it back or Save would seem to do nothing.
+      if (searching) Keyboard.dismiss();
       return;
     }
     insertCategory({ taxonomy, name: trimmed, icon });
@@ -95,32 +111,37 @@ export function AddCategorySheet({
 
   return (
     <BottomSheet visible={visible} onClose={close}>
-      <View style={{ gap: spacing.s4 }}>
+      <View style={{ gap: spacing.s4, flexShrink: 1 }}>
         {/* header — title + muted subtitle (the .pen k3AeG group). */}
-        <View style={{ gap: spacing.s1 }}>
-          <Text style={[typography.h3, { color: theme.textPrimary }]}>{title}</Text>
-          <Text style={[typography.caption, { color: theme.textSecondary }]}>{subtitle}</Text>
-        </View>
-
-        <TextField
-          label={nameLabel}
-          placeholder={namePlaceholder}
-          value={name}
-          onChangeText={setName}
-          maxLength={64}
-          error={error}
-        />
-
-        {/* icon-section — label row + the inset two-row scrolling glyph grid. */}
-        <View style={{ gap: spacing.s3 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={[typography.overline, { color: theme.textSecondary }]}>PICK AN ICON</Text>
-            <Text style={[typography.caption, { color: theme.textSecondary }]}>Swipe for more {'>'}</Text>
+        {searching ? null : (
+          <View style={{ gap: spacing.s1 }}>
+            <Text style={[typography.h3, { color: theme.textPrimary }]}>{title}</Text>
+            <Text style={[typography.caption, { color: theme.textSecondary }]}>{subtitle}</Text>
           </View>
-          <IconPickerGrid icons={ICON_CATALOG} value={icon} onSelect={setIcon} />
-        </View>
+        )}
 
-        <Banner variant="note" text={helperText} />
+        {searching ? null : (
+          <TextField
+            label={nameLabel}
+            placeholder={namePlaceholder}
+            value={name}
+            onChangeText={setName}
+            maxLength={64}
+            error={error}
+          />
+        )}
+
+        {/* icon-section — label + the shared searchable picker, the one part that shrinks to fit. */}
+        {searching || roomAboveKeyboard >= MIN_HEIGHT_FOR_PICKER ? (
+          <View style={{ gap: spacing.s3, flexShrink: 1 }}>
+            {searching ? null : (
+              <Text style={[typography.overline, { color: theme.textSecondary }]}>PICK AN ICON</Text>
+            )}
+            <IconPickerGrid value={icon} onSelect={setIcon} onSearchFocusChange={setSearchFocused} />
+          </View>
+        ) : null}
+
+        {roomAboveKeyboard >= MIN_HEIGHT_FOR_NOTE ? <Banner variant="note" text={helperText} /> : null}
 
         {/* actions — muted ghost Cancel + primary Save (Save stretches, per the .pen). */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.s2 }}>

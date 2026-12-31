@@ -240,7 +240,7 @@ All from `docs/overview.md §Key Platform Rules` and `CLAUDE.md §Core Rules`:
 - **Overline:** `msd0v` ref — "ALL-TIME EARNED", `$text-secondary`, centered
 - **Context chip:** `NTQlj` ref (woSgU) — shows current-cycle income (sum of entries since last `salary_day`), `$accent` color, `trending_up` icon
 
-**Current-cycle income:** Computed by the income-current-cycle value — conceptually: sum of `amount` over income entries where `status = confirmed` AND `date >= cycleStartDate`. (e.g., in SQL: `SELECT SUM(amount_paise) FROM bucket_entries WHERE bucket_type = 'income' AND status = 'confirmed' AND date >= cycleStartDate`.) The cycle start date = date of the most recent `salary_day` that has passed (or start of month if no salary_day set).
+**Current-cycle income:** Computed by the income-current-cycle value — conceptually: sum of `amount` over income entries where `status = confirmed` AND `date >= cycleStartDate`. (e.g., in SQL: `SELECT SUM(amount_paise) FROM bucket_entries WHERE bucket_type = 'income' AND status = 'confirmed' AND date >= cycleStartDate`.) The cycle start date = the day the salary was last confirmed (F-98): a late salary keeps the previous cycle going, and bonuses never start one. A salary that has never been confirmed uses its scheduled day; with no salary template it is the start of the month.
 
 **Upcoming section:** Shown only when a recurring salary template exists and the next occurrence is within 5 days. Uses the upcoming-income-events value. Hidden if no upcoming events.
 
@@ -266,7 +266,7 @@ All from `docs/overview.md §Key Platform Rules` and `CLAUDE.md §Core Rules`:
 ```
 income screen state                  → IncomeScreenState.active
 income-bucket-balance value          → total earned figure
-income-current-cycle value           → "₹X this month" chip
+income-current-cycle value           → "₹X since last salary" chip ("since Dec 28" before the first confirm, "this month" without a salary)
 app-settings state                   → split bar legend
 income-entries value                 → entry list
 upcoming-income-events value         → upcoming section (5-day window)

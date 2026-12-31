@@ -16,16 +16,12 @@ import { Button } from '@/components/Button';
 import { CategoryIconGrid } from '@/components/CategoryIconGrid';
 import { DiscardDialog } from '@/components/DiscardDialog';
 import { TextField } from '@/components/TextField';
-import { ICON_CATALOG } from '@/data/iconCatalog';
+import { DEFAULT_CATEGORY_ICON } from '@/data/iconCatalog';
 import { isTaxonomy, taxonomyMeta } from '@/core/taxonomies';
 import { useDiscardGuard } from '@/core/useDiscardGuard';
 import { insertCategory } from '@/db';
 import { useCategories } from '@/state/useCategories';
 import { spacing, typography, useTheme } from '@/theme';
-
-// Default selected glyph for a new entry (first catalog icon), mirroring the
-// AddCategorySheet default.
-const DEFAULT_ICON = ICON_CATALOG[0].name;
 
 export default function TaxonomyAddEntry() {
   const theme = useTheme();
@@ -39,7 +35,7 @@ export default function TaxonomyAddEntry() {
   const existing = useCategories(taxonomy, true);
 
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState(DEFAULT_ICON);
+  const [icon, setIcon] = useState(DEFAULT_CATEGORY_ICON);
   const [showError, setShowError] = useState(false);
 
   const trimmed = name.trim();
@@ -53,7 +49,7 @@ export default function TaxonomyAddEntry() {
         : undefined;
 
   // Dirty = a name typed or a non-default icon chosen.
-  const dirty = trimmed.length > 0 || icon !== DEFAULT_ICON;
+  const dirty = trimmed.length > 0 || icon !== DEFAULT_CATEGORY_ICON;
   const guard = useDiscardGuard(dirty);
 
   const onAdd = () => {
@@ -92,7 +88,7 @@ export default function TaxonomyAddEntry() {
 
           <View style={{ gap: spacing.s3 }}>
             <Text style={[typography.overline, { color: theme.textSecondary }]}>ICON</Text>
-            <CategoryIconGrid value={icon} onSelect={setIcon} />
+            <CategoryIconGrid value={icon} onSelect={setIcon} noun={meta.noun} />
           </View>
         </ScrollView>
 

@@ -13,16 +13,16 @@
 //   • recentEntries       — last 5 confirmed entries, newest first
 //
 //   • piggy        — active-piggy count + Σ balances (live, via usePiggyData; F-11)
-//   • topCategory  — biggest-|spend| expense category this cycle (F-13). Cycle
-//                    anchor: exactly ONE active recurring income template → its
-//                    scheduled day; zero (manual-only) or multiple (multi-job) →
-//                    calendar month (2026-07 decision). Null-category legacy rows
-//                    rank honestly as "Uncategorized"; null when no cycle spend.
+//   • topCategory  — biggest-|spend| expense category this cycle (F-13). The
+//                    cycle comes from useSalaryCycle: it runs until the next
+//                    salary is confirmed. Null-category legacy rows rank honestly
+//                    as "Uncategorized"; null when no cycle spend.
 
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
-import { cycleStartDate, daysToNextSalary } from '@/core/date';
+import { daysToNextSalary } from '@/core/date';
+import type { SalaryCycle } from '@/core/date';
 import { db, schema } from '@/db';
 import type { BucketEntry } from '@/db';
 
@@ -30,6 +30,7 @@ import { useProfile } from './useProfile';
 import { usePendingConfirmations } from './usePendingConfirmations';
 import type { PendingConfirmation } from './usePendingConfirmations';
 import { usePiggyData } from './usePiggyData';
+import { useSalaryCycle } from './useSalaryCycle';
 
 // The data-driven Home layout state (04-home-screen.md §Visual States). FAB-menu
 // open is an interaction overlay, NOT a state — Home holds that as local UI.
@@ -66,6 +67,8 @@ export type HomeData = {
   dailyBudgetPaise: number | null;
   /** Top-spend category this cycle, or null when no spends this cycle. */
   topCategory: TopCategory | null;
+  /** What the current cycle is counted from, so the no-spends copy can name it truthfully. */
+  cycleBasis: SalaryCycle['basis'];
   /** Live piggy summary — active-piggy count + Σ balances. */
   piggy: PiggySummary;
   /** Up to 5 most recent confirmed entries, newest first. */
@@ -78,8 +81,8 @@ export type HomeData = {
   /** Derived layout state — the single switch Home renders from. */
   screenState: HomeScreenState;
   /**
-   * True once the live query that decides empty-vs-filled (income) has resolved
-   * its first SQLite read (drizzle's updatedAt !== undefined). On a fresh tab
+   * True once the live query that decides empty-vs-filled (income) and the salary
+   * cycle have resolved their first SQLite reads (updatedAt !== undefined). On a fresh tab
    * remount useLiveQuery returns []/undefined synchronously, so hasIncome is
    * momentarily false → the screen must NOT render the empty state until `ready`,
    * else it flashes the "Add income to begin" UI for one frame before data lands.
@@ -138,21 +141,8 @@ export function useHomeData(): HomeData {
       .limit(5),
   );
 
-  // Active income templates — the TOP CATEGORY cycle anchor: exactly ONE active
-  // salary template → cycle starts at its scheduled day; zero (manual-only) or
-  // multiple (multi-job) → calendar month. Deliberately template-driven, unlike
-  // daysToSalary above which keys on profile.salary_day.
-  const incomeTemplates = useLiveQuery(
-    db
-      .select({ scheduledDay: schema.recurringTemplates.scheduledDay })
-      .from(schema.recurringTemplates)
-      .where(
-        and(
-          eq(schema.recurringTemplates.bucketType, 'income'),
-          eq(schema.recurringTemplates.isActive, true),
-        ),
-      ),
-  );
+  // The TOP CATEGORY window: from the last confirmed salary, unlike daysToSalary below, which counts to the scheduled salary day.
+  const cycle = useSalaryCycle();
 
   // Slim projection of confirmed REAL spends for TOP CATEGORY — kind='spend'
   // only: allocations are the salary-split credit and transfers (piggy top-ups,
@@ -197,15 +187,10 @@ export function useHomeData(): HomeData {
   // biggest wins. Null-category rows (recurring templates saved before category
   // became required) count as "Uncategorized" so the winner never lies about
   // where the money actually went, and the % denominator is ALL cycle spend.
-  const activeIncomeTemplates = incomeTemplates.data ?? [];
-  const cycleFrom = cycleStartDate(
-    activeIncomeTemplates.length === 1 ? activeIncomeTemplates[0].scheduledDay : null,
-    new Date(),
-  );
   const byCategory = new Map<string, number>();
   let cycleSpendPaise = 0;
   for (const r of spends.data ?? []) {
-    if (new Date(r.date) < cycleFrom) continue;
+    if (new Date(r.date) < cycle.start) continue;
     const amt = Math.abs(r.amount);
     const label = r.category ?? 'Uncategorized';
     byCategory.set(label, (byCategory.get(label) ?? 0) + amt);
@@ -225,11 +210,11 @@ export function useHomeData(): HomeData {
   const hasIncome = (income.data?.length ?? 0) > 0;
   const isOverBudget = expenseBalancePaise < 0;
 
-  // `ready` gates the EMPTY state only — it waits on the single query the empty
-  // decision keys on (income). Once income's first read resolves (updatedAt set),
-  // hasIncome is authoritative and the screen branches normally. The expense/recent
-  // queries don't need gating: they only affect the FILLED layout's numbers.
-  const ready = income.updatedAt !== undefined;
+  // `ready` waits on income, which the EMPTY decision keys on, and on the salary
+  // cycle, whose fallback would flash calendar-month copy and totals for a frame.
+  // The expense/recent queries don't need gating: they only affect the FILLED
+  // layout's numbers.
+  const ready = income.updatedAt !== undefined && cycle.ready;
 
   // State machine (04-home-screen.md §Visual States): empty → actionNeeded →
   // overBudget → midCycle. actionNeeded takes priority over overBudget so the
@@ -249,6 +234,7 @@ export function useHomeData(): HomeData {
     daysToSalary: days,
     dailyBudgetPaise,
     topCategory,
+    cycleBasis: cycle.basis,
     piggy,
     recentEntries: recent.data ?? [],
     pendingConfirmations,

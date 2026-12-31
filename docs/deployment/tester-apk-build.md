@@ -102,7 +102,7 @@ Both fields live in `hundi-reactnative/app.json` and are bumped **together**:
 - [ ] Prebuild (below), then check `grep -n "versionCode\|versionName" android/app/build.gradle` shows the new values
 - [ ] Commit the bump
 
-**Current state:** `1.0.6` / `versionCode 7`. `1.0.3` / `4` was the first build signed with the upload keystore.
+**Current state:** `1.0.7` / `versionCode 8`. `1.0.3` / `4` was the first build signed with the upload keystore.
 
 ## One-Command Release
 

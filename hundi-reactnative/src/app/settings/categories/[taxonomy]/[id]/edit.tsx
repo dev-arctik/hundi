@@ -101,7 +101,7 @@ export default function TaxonomyEditEntry() {
           <View style={{ gap: spacing.s3 }}>
             <Text style={[typography.overline, { color: theme.textSecondary }]}>ICON</Text>
             {/* Render the grid only once seeded so the selection highlights correctly. */}
-            {seeded ? <CategoryIconGrid value={icon} onSelect={setIcon} /> : null}
+            {seeded ? <CategoryIconGrid value={icon} onSelect={setIcon} noun={meta.noun} /> : null}
           </View>
         </ScrollView>
 

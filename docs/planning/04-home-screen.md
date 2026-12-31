@@ -366,7 +366,7 @@ COMPUTE homeScreenState:
 - Hero figure is the Expense bucket-balance value divided by 100, formatted with the Indian number system (₹1,20,000 style)
 - "X days to salary" context is computed from `profile.salary_day` — calendar days from today until the next salary date. When `salary_day` is null, context line shows "—" (no anchor available)
 - Daily Budget tile: `expenseRemaining / daysToSalary` per day. Stat from the daily-budget value
-- Top Category tile: category with highest spend this cycle. Stat from the top-category value. If no spend entries exist, tile shows "—" / "No entries yet"
+- Top Category tile: category with highest spend this cycle. Stat from the top-category value. If the cycle has no spends, the tile shows "—" / "No spends since salary" ("No spends this month" without a salary). The cycle runs from the day the salary was last **confirmed** until the next one is confirmed, so a late salary keeps the old cycle going (F-98).
 - Piggy chip: hidden when the active-piggy-count value == 0 (no active piggies). Visible when piggies exist
 - Recent Activity: up to 5 most recent entries from the recent-entries value, most recent first. Each row is an entry-row component (the shared `HundiEntryRow` reusable). Empty state: "No entries yet — use the + button to log your first expense"
 
@@ -574,7 +574,7 @@ Each tile is an inset-shadow container (the shared inset treatment) with medium 
 **Top Category tile:**
 - Value from `topCategory?.label` (e.g., "Food")
 - Sub-label: "₹{total} · {pct}% of spend"
-- When null (no spend entries yet): value shows "—", sub-label shows "No entries yet"
+- When null (no spends this cycle): value shows "—", sub-label shows "No spends since salary", or "No spends this month" without a salary
 
 ---
 
@@ -741,7 +741,7 @@ Clamping scroll physics (no over-scroll bounce; reference target is Android defa
 |----------|---------|------|
 | Recent Activity | recent-entries value returns empty | "No entries yet — tap + to log your first expense" |
 | Daily Budget tile | `salary_day` null | Show "—" as value |
-| Top Category tile | top-category value returns null | Value: "—" · Sub-label: "No entries yet" |
+| Top Category tile | top-category value returns null | Value: "—" · Sub-label: "No spends since salary" / "No spends this month" |
 | Piggy chip | active-piggy-count value == 0 | Chip hidden entirely (no empty state shown) |
 
 ---

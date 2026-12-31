@@ -5,7 +5,9 @@
 // (pickers, confirmations). Mirrors design/hundi_design.pen sheet cAg74: top-
 // rounded raised surface, centered drag handle, padding $s5 / gap $s4, capped
 // width centered on wide screens. Dismiss via scrim tap, swipe-down past a
-// threshold/velocity, or Android hardware back.
+// threshold/velocity, or Android hardware back. The panel stays clear of the
+// keyboard and never outgrows the window; content with flexShrink gives up the
+// room, so a sheet with a text field should have one shrinkable child.
 //
 // The scrim + Modal + safe-area + hardware-back infrastructure now lives in the
 // shared <Overlay>; BottomSheet wraps its slide-up panel in it. The Dialog family
@@ -18,6 +20,7 @@ import {
   View,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -45,7 +48,7 @@ const DISMISS_VELOCITY = 800;
 
 // Off-screen travel for the slide animation. A large constant guarantees the
 // panel is fully clear of the bottom edge regardless of its measured height.
-const HIDDEN_OFFSET = 800;
+const HIDDEN_OFFSET = 900;
 
 // Entrance/exit easing — the shared "out" curve (Reanimated-compatible) used
 // for modals & sheets. Lives in the motion token, not inlined here.
@@ -101,6 +104,7 @@ export function BottomSheet({
   // Direction-gated so horizontal scrollables inside the sheet (e.g. the icon
   // picker grid) keep their swipes: 10px of horizontal travel FAILS the pan,
   // and only downward travel activates it (the sheet never drags upward).
+  // A vertical list inside a sheet must be gesture-handler's own FlatList/ScrollView: it claims the drag before this pan's 10px, where React Native's would let the sheet move instead of the list.
   const pan = Gesture.Pan()
     .activeOffsetY(10)
     .failOffsetX([-10, 10])
@@ -178,10 +182,19 @@ function SheetPanel({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboard = useReanimatedKeyboardAnimation();
+
+  // Bottom padding grows with the keyboard (its height is negative while open), so the panel keeps filling the space behind it.
+  // The keyboard covers the navigation bar, hence the larger of the two rather than their sum.
+  const bottomInset = insets.bottom;
+  const keyboardPadding = useAnimatedStyle(() => ({
+    paddingBottom: spacing.s5 + Math.max(bottomInset, -keyboard.height.get()),
+  }));
 
   return (
-    <View
-      style={{
+    <Animated.View
+      style={[{
         backgroundColor: background,
         // Top-rounded only — the panel is flush with the bottom edge.
         borderTopLeftRadius: radius.lg,
@@ -189,10 +202,10 @@ function SheetPanel({
         // No panel shadow — scrim provides the separation (matches the modals).
         paddingTop: spacing.s5,
         paddingHorizontal: spacing.s5,
-        // Body padding + the device's bottom safe-area inset.
-        paddingBottom: spacing.s5 + insets.bottom,
+        // Leaves a strip of scrim above even the tallest sheet, so it still reads as one and can be tapped away.
+        maxHeight: windowHeight - insets.top - spacing.s4,
         gap: spacing.s4,
-      }}
+      }, keyboardPadding]}
     >
       {/* Drag handle — the only neumorphic-ish accent on the panel itself
           (40×4 pill, textSecondary @ ~20%); per the convention the panel is a
@@ -232,6 +245,6 @@ function SheetPanel({
       ) : (
         children
       )}
-    </View>
+    </Animated.View>
   );
 }

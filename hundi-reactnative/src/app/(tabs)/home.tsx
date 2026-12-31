@@ -307,7 +307,9 @@ export default function Home() {
               sub={
                 home.topCategory
                   ? `${formatRupees(home.topCategory.totalPaise)}\n${home.topCategory.pctOfSpend}% of spend`
-                  : 'No entries yet'
+                  : home.cycleBasis === 'month'
+                    ? 'No spends this month'
+                    : 'No spends since salary'
               }
             />
           </View>

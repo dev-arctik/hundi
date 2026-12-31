@@ -47,6 +47,7 @@ import {
   templateCategory,
 } from '@/db';
 import { formatShortDate, nextScheduledOccurrence } from '@/core/date';
+import type { SalaryCycle } from '@/core/date';
 import { uncategorisedBucket } from '@/core/recurringBuckets';
 import { brandGradients, radius, spacing, typography, useTheme } from '@/theme';
 import { formatRupees } from '@/util/money';
@@ -74,6 +75,14 @@ function countdownHeading(days: number): string {
   if (days <= 0) return 'Salary due today';
   if (days === 1) return 'Salary in 1 day';
   return `Salary in ${days} days`;
+}
+
+// What the hero chip's figure counts from.
+// Before the first salary is ever confirmed there is no "last salary" to name, so it gives the actual start date.
+function cycleLabel(cycle: SalaryCycle): string {
+  if (cycle.basis === 'salary') return 'since last salary';
+  if (cycle.basis === 'scheduled') return `since ${formatShortDate(cycle.start)}`;
+  return 'this month';
 }
 
 // Meta line for a pending action-needed row, mirroring the .pen "Due today · Tap to
@@ -209,7 +218,7 @@ export default function Income() {
   // ── Shared sub-renders ──────────────────────────────────────────────────────
 
   // total-earned-card (frame kkjwX EqyOe) — raised hero: big green figure +
-  // ALL-TIME EARNED overline + an accent "₹X this month" inset chip.
+  // ALL-TIME EARNED overline + an accent "₹X since last salary" inset chip.
   const renderTotalEarnedCard = () => (
     <Card variant="elevated" padding={spacing.s3} radius={radius.md}>
       <View style={{ alignItems: 'center', gap: spacing.s2 }}>
@@ -220,7 +229,7 @@ export default function Income() {
         <Text style={[typography.overline, { color: theme.textSecondary, textAlign: 'center' }]}>
           ALL-TIME EARNED
         </Text>
-        {/* this-month chip — accent inset pill (NTQlj context-chip ref). */}
+        {/* this-cycle chip — accent inset pill (NTQlj context-chip ref). */}
         <View
           style={{
             flexDirection: 'row',
@@ -234,7 +243,7 @@ export default function Income() {
         >
           <Icon name="trending_up" size={16} color={theme.accent} />
           <Text style={[typography.caption, { color: theme.accent }]}>
-            {formatRupees(data.thisCycleEarnedPaise)} this month
+            {formatRupees(data.thisCycleEarnedPaise)} {cycleLabel(data.cycle)}
           </Text>
         </View>
       </View>

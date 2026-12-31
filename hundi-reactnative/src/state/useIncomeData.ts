@@ -10,6 +10,7 @@
 //                           | active (the single switch income.tsx renders from)
 //   • allTimeEarnedPaise  — SUM of confirmed income allocations (the hero figure)
 //   • thisCycleEarnedPaise— SUM of confirmed income since the current cycle start
+//                           (useSalaryCycle: the last confirmed salary)
 //   • confirmedIncome     — confirmed income entries, newest first (RECENT list)
 //   • pendingIncome       — pending confirmations scoped to INCOME templates only
 //                           (the amber ACTION NEEDED row; drives the bell badge)
@@ -22,13 +23,14 @@
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 
-import { cycleStartDate, entryOccurrenceKey, isInOccurrenceCycle, nextScheduledOccurrence } from '@/core/date';
+import { entryOccurrenceKey, isInOccurrenceCycle, nextScheduledOccurrence } from '@/core/date';
+import type { SalaryCycle } from '@/core/date';
 import { db, schema } from '@/db';
 import type { BucketEntry, RecurringTemplate } from '@/db';
 
-import { useProfile } from './useProfile';
 import { usePendingConfirmations } from './usePendingConfirmations';
 import type { PendingConfirmation } from './usePendingConfirmations';
+import { useSalaryCycle } from './useSalaryCycle';
 
 // The five Income visual states (07-income.md §4). Distinct from Home's machine —
 // Income branches on income balance, pending income, and whether a salary
@@ -54,7 +56,8 @@ export type IncomeData = {
   screenState: IncomeScreenState;
   /**
    * True once BOTH live queries the empty/zero-state decision keys on (income +
-   * income templates) have resolved their first read (updatedAt !== undefined).
+   * income templates) and the salary cycle have resolved their first read
+   * (updatedAt !== undefined).
    * The income empty-vs-active and the salaryPending-vs-empty branches both
    * depend on these, so the screen must NOT render its zero-state layouts until
    * `ready` — a fresh tab remount returns [] synchronously and would otherwise
@@ -63,8 +66,10 @@ export type IncomeData = {
   ready: boolean;
   /** All-time confirmed income, paise — the total-earned hero figure. */
   allTimeEarnedPaise: number;
-  /** Confirmed income since the current cycle start, paise — the "this month" chip. */
+  /** Confirmed income since the current cycle start, paise — the hero's chip. */
   thisCycleEarnedPaise: number;
+  /** The cycle that figure covers, so the chip can say what it counts from. */
+  cycle: SalaryCycle;
   /** Confirmed income entries, newest first — the RECENT list. */
   confirmedIncome: BucketEntry[];
   /** Pending recurring confirmations scoped to INCOME templates (ACTION NEEDED). */
@@ -78,14 +83,8 @@ export type IncomeData = {
 // Days the UPCOMING section looks ahead (07-income.md §3 Screen 3: "within 5 days").
 const UPCOMING_WINDOW_DAYS = 5;
 
-// Current cycle start = the most recent salary_day that has already passed (or the
-// start of the month when no salary day is set). Confirmed income on/after this is
-// "this cycle". Mirrors 07-income.md §3 Screen 3 (income-current-cycle value).
-// The clamped-day math lives in the shared cycleStartDate (@/core/date), which
-// Home's TOP CATEGORY tile also uses so both cycle figures agree.
-
 export function useIncomeData(): IncomeData {
-  const profile = useProfile();
+  const cycle = useSalaryCycle();
   const today = new Date();
 
   // All confirmed income allocations → signed sum is all-time earned. Income rows
@@ -142,10 +141,9 @@ export function useIncomeData(): IncomeData {
   const confirmedIncome = income.data ?? [];
   const allTimeEarnedPaise = confirmedIncome.reduce((sum, r) => sum + r.amountPaise, 0);
 
-  // This-cycle earned: confirmed income dated on/after the current cycle start.
-  const since = cycleStartDate(profile?.salaryDay ?? null, today);
+  // This-cycle earned: ALL confirmed income dated on/after the cycle start, so the salary that opened the cycle and any bonus since both count.
   const thisCycleEarnedPaise = confirmedIncome
-    .filter((r) => new Date(r.date) >= since)
+    .filter((r) => new Date(r.date) >= cycle.start)
     .reduce((sum, r) => sum + r.amountPaise, 0);
 
   const hasIncome = confirmedIncome.length > 0;
@@ -192,10 +190,12 @@ export function useIncomeData(): IncomeData {
   return {
     screenState,
     // Gates the empty / salaryPending zero-states — both branch on income +
-    // templates, so wait for both queries' first read before rendering them.
-    ready: income.updatedAt !== undefined && incomeTemplates.updatedAt !== undefined,
+    // templates, so wait for both queries' first read before rendering them. The
+    // cycle is included so the hero chip never flashes its calendar-month fallback.
+    ready: income.updatedAt !== undefined && incomeTemplates.updatedAt !== undefined && cycle.ready,
     allTimeEarnedPaise,
     thisCycleEarnedPaise,
+    cycle,
     confirmedIncome,
     pendingIncome,
     hasSalaryTemplate,

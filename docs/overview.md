@@ -361,7 +361,7 @@ The hero is a single **bare, bold available-to-spend statement** — the Expense
 Only the Expense bucket is spent down daily, so fronting its Remaining nudges spending restraint. Savings and Investments are review-not-act buckets reached via their own bottom-nav tabs — they are intentionally not surfaced as hero cards on Home. (A progress-ring or bucket-card hero was considered and dropped: a cumulative spent/allocated ring flatlines over months for a spend-down bucket; a bucket-card layout duplicated the Expense tab.)
 
 Below the hero (as designed in the current mockup):
-- **Stat tiles** — two compact tiles: "Daily Budget" (₹/day remaining · days-to-salary) and "Top Category" (the category with highest spend this cycle)
+- **Stat tiles** — two compact tiles: "Daily Budget" (₹/day remaining · days-to-salary) and "Top Category" (the category with highest spend this cycle). The cycle runs from the day the salary was last **confirmed** until the next one is confirmed, so a late salary keeps the old cycle going; without a salary it is the calendar month
 - **Piggy chip** — a compact summary row ("₹X parked across N piggies"); tapping opens the Piggy Bank section within Expenses
 - **Recent Activity** — a short list of the latest logged entries across all buckets
 - **Quick-add FAB** — bottom-right floating button to log a manual expense immediately
